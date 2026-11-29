@@ -271,6 +271,16 @@ await p.locator('input[name="code"]').fill("5001");
 await p.waitForSelector(".case-info .kv", { timeout: 10000 }).catch(() => {});
 ok(await p.locator(".case-info", { hasText: "بيانات الحالة من السيستم" }).count() === 1, "فورم القرار يجيب بيانات الحالة من السيستم");
 
+// ── القائمة بتعلّم الصفحة الصح بعد التنقل، واختيار الشهر بيثبت
+await go("/");
+await p.locator(".side nav").getByRole("link", { name: "المتابعة", exact: true }).click();
+await p.waitForURL(/\/follow/); await p.waitForLoadState("networkidle");
+ok((await p.locator('.side nav a[aria-current="page"]').innerText()).trim() === "المتابعة", "القائمة الجانبية بتعلّم الصفحة المفتوحة بعد التنقل");
+const prevM = addM(month, -1);
+await p.locator(".month-select select").selectOption(prevM);
+await p.waitForURL(new RegExp(`m=${prevM}`)); await p.waitForLoadState("networkidle");
+ok(await p.locator(".month-select select").inputValue() === prevM, "اختيار شهر غير الحالي بيثبت ويفتح بياناته");
+
 // ── المتابعة: طريقة الصرف + فلتر الموقف
 await go(`/follow?m=${month}&view=all`);
 ok(await p.locator("th", { hasText: "طريقة الصرف" }).count() === 1 && await p.locator('form.filters select[name="stage"] option[value="notpaid"]').count() === 1, "المتابعة: عمود طريقة الصرف وفلتر الموقف");

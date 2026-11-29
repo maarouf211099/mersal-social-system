@@ -9,6 +9,7 @@ import { Suspense } from "react";
 import { NavProgress } from "./NavProgress";
 import { SearchKey } from "./SearchKey";
 import { GuideModal } from "./GuideModal";
+import { SideLink } from "./client";
 
 type NavItem = { href: string; label: string; icon: (p: React.SVGProps<SVGSVGElement>) => React.JSX.Element; count?: number };
 
@@ -44,12 +45,10 @@ export function Shell({ user, current, counts, children }: { user: AppUser; curr
   ];
   // الصفحات اللي المدير قفلها عن الموظف ده مش بتظهر في القائمة
   for (const g of groups) g.items = g.items.filter((n) => { const k = pageOfPath(n.href); return !k || canSee(user, k); });
-  const under = (href: string) => current === href || current.startsWith(href + "/");
-  const active = (href: string) => (href === "/" ? current === "/" : under(href) || (href === "/cases" && under("/decisions")));
   const link = (n: NavItem) => (
-    <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined}>
+    <SideLink key={n.href} href={n.href}>
       <n.icon /> {n.label}{!!n.count && <span className="count">{n.count}</span>}
-    </Link>
+    </SideLink>
   );
   const today = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
   return (

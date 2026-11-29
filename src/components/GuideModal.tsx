@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./icons";
 
 const FLOW: { t: string; who: string; d: string; href: string; icon: keyof typeof Icon }[] = [
@@ -16,19 +17,20 @@ const FLOW: { t: string; who: string; d: string; href: string; icon: keyof typeo
 /** «دليل العمل» في نافذة منبثقة: دورة الحالة بس */
 export function GuideModal() {
   const ref = useRef<HTMLDialogElement>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const open = () => ref.current?.showModal();
   const close = () => ref.current?.close();
   useEffect(() => {
     const d = ref.current;
-    if (!d) return;
+    if (!d) return undefined;
     // الضغط برا النافذة بيقفلها
     const onClick = (e: MouseEvent) => { if (e.target === d) d.close(); };
     d.addEventListener("click", onClick);
     return () => d.removeEventListener("click", onClick);
-  }, []);
-  return (
-    <>
-      <a href="#guide" onClick={(e) => { e.preventDefault(); open(); }}><Icon.compass /> دليل العمل</a>
+  }, [mounted]);
+  // النافذة بتترسم برا القائمة الجانبية (عشان تنسيق القائمة مايوصلش لروابطها)
+  const dialog = (
       <dialog ref={ref} className="guide-modal" aria-labelledby="guide-title">
         <div className="gm-head">
           <div>
@@ -54,6 +56,11 @@ export function GuideModal() {
         </ol>
         <div className="gm-foot">البيانات الناقصة بتقفل الإرسال والمتابعة والاستلام لحد ما تكمل · كل عملية متسجلة باسم اللي عملها ووقتها</div>
       </dialog>
+  );
+  return (
+    <>
+      <a href="#guide" onClick={(e) => { e.preventDefault(); open(); }}><Icon.compass /> دليل العمل</a>
+      {mounted && createPortal(dialog, document.body)}
     </>
   );
 }
