@@ -14,6 +14,7 @@ const flags = {}, people = [];
 for (let i = 0; i < argv.length; i++) {
   const x = argv[i];
   if (x === "--reset") flags.reset = true;
+  else if (x === "--deactivate") flags.deactivate = true; // إيقاف الحسابات المذكورة وتسجيل خروجها من كل الأجهزة
   else if (x.startsWith("--")) flags[x.slice(2)] = argv[++i];
   else people.push(x);
 }
@@ -24,7 +25,7 @@ const pw = String(flags.password || "");
 const die = (m) => { console.error(`✖ ${m}`); process.exit(1); };
 if (!existsSync(path.join(dir, ".env"))) die("حدد فولدر النشر: --dir D:\\apis\\mersal-social");
 if (!ROLES.includes(role)) die(`الدور لازم يكون واحد من: ${ROLES.join(", ")}`);
-if (pw.length < 8) die("كلمة المرور المؤقتة لازم 8 حروف على الأقل: --password \"...\"");
+if (!flags.deactivate && pw.length < 8) die("كلمة المرور المؤقتة لازم 8 حروف على الأقل: --password \"...\"");
 if (!people.length) die("اكتب الإيميلات بعد الأمر (email أو email=الاسم)");
 
 const nameFrom = (email) => email.split("@")[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
@@ -38,6 +39,15 @@ const list = people.map((p) => {
 const env = parseEnv(readFileSync(path.join(dir, ".env"), "utf8"));
 const prisma = new PrismaClient({ datasourceUrl: env.DATABASE_URL });
 try {
+  if (flags.deactivate) {
+    for (const { email } of list) {
+      const u = await prisma.user.findUnique({ where: { email } });
+      if (!u) { console.log(`• ${email}: مش موجود`); continue; }
+      await prisma.user.update({ where: { id: u.id }, data: { isActive: false, sessionVersion: { increment: 1 } } });
+      await prisma.auditLog.create({ data: { userId: null, action: "user_updated", target: email, meta: { new: { active: false }, via: "create-users-script" } } });
+      console.log(`⏸ ${email}: اتوقف واتسجل خروجه`);
+    }
+  } else {
   const hash = await bcrypt.hash(pw, 12);
   for (const { email, name } of list) {
     const old = await prisma.user.findUnique({ where: { email } });
@@ -53,6 +63,7 @@ try {
     console.log(`✔ ${email}: ${name} (${role})`);
   }
   console.log("\nكل حساب هيطلب تغيير كلمة المرور أول دخول. الأسماء والأدوار تتعدل من «المستخدمون».");
+  }
 } finally {
   await prisma.$disconnect();
 }

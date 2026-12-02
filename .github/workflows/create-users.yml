@@ -14,10 +14,15 @@ on:
         options: [staff, supervisor, finance, viewer, admin]
         default: staff
       password:
-        description: "كلمة المرور المؤقتة (8 حروف على الأقل)"
-        required: true
+        description: "كلمة المرور المؤقتة (8 حروف على الأقل) — مش مطلوبة للإيقاف"
+        required: false
+        default: ""
       reset:
         description: "لو الإيميل موجود: اعمله كلمة مؤقتة جديدة"
+        type: boolean
+        default: false
+      deactivate:
+        description: "إيقاف الحسابات المذكورة بدل إنشائها"
         type: boolean
         default: false
 
@@ -48,6 +53,7 @@ jobs:
           USERS: ${{ inputs.users }}
           ROLE: ${{ inputs.role }}
           RESET: ${{ inputs.reset }}
+          DEACTIVATE: ${{ inputs.deactivate }}
         run: |
           # emails separated by comma or space; email=name entries separated by comma
           $list = @()
@@ -58,5 +64,6 @@ jobs:
           }
           $extra = @()
           if ($env:RESET -eq 'true') { $extra += '--reset' }
+          if ($env:DEACTIVATE -eq 'true') { $extra += '--deactivate' }
           node scripts/create-users.mjs --dir "$env:DEPLOY_DIR" --role "$env:ROLE" --password "$env:PW" @extra @list
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
