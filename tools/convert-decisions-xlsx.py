@@ -27,16 +27,16 @@ SERVICES = {
     "كارت سند": ("كارت سند", "card", "monthly", True),
     "بدل حفاضات": ("بدل حفاضات", "financial", "monthly", True),
     "شهري": ("كفالة شهرية", "financial", "monthly", True),
-    "فوط صحيه": ("فوط صحية", "in_kind", "monthly", False),
+    "فوط صحيه": ("فوط صحية", "in_kind", "monthly", True),
     "شهري فلسطيني": ("كفالة شهرية (فلسطيني)", "financial", "monthly", True),
     "كفاله ايجاريه": ("كفالة إيجارية", "financial", "monthly", True),
     "بدل انتقالات": ("بدل انتقالات", "financial", "monthly", True),
     "كارت فلسطيني": ("كارت (فلسطيني)", "card", "monthly", True),
-    "عيني تبرع": ("تبرعات عينية", "in_kind", "once", False),
+    "عيني تبرع": ("تبرعات عينية", "in_kind", "once", True),
     "كفاله دراسيه": ("كفالة دراسية", "financial", "monthly", True),
     "مره واحده": ("مساعدة مالية مرة واحدة", "financial", "once", True),
     "بدل حفاضات فلسطيني": ("بدل حفاضات (فلسطيني)", "financial", "monthly", True),
-    "دار رعايه": ("سكن / دار رعاية", "service", "coverage", False),
+    "دار رعايه": ("سكن / دار رعاية", "service", "coverage", True),
     "كفالة دعم فلسطيني": ("كفالة دعم (فلسطيني)", "financial", "monthly", True),
 }
 # موقف الخدمة → (حالة القرار، سبب، تحتاج لتبرع)
@@ -59,9 +59,11 @@ NAT = {"مصرى": "مصري", "مصري": "مصري", "سوداني": "سودا
        "اثيوبي": "إثيوبي", "صومالي": "صومالي", "عراقي": "عراقي", "تشادي": "تشادي", "جنوب افريقي": "جنوب أفريقي", "نيجيري": "نيجيري",
        "افريقي وسطي": "أفريقي وسطى", "بوروندي": "بوروندي", "اردني": "أردني", "سورينامي": "سورينامي", "جيبوتي": "جيبوتي", "غيني": "غيني"}
 RECV = {"البريد": "البريد", "بريد": "البريد", "sms": "SMS", "بريد مندوب": "بريد مندوب", "المعادي": "المعادي", "فيزا": "فيزا",
-        "مندوب مالي": "مندوب مالي", "مندوب حفاضات": "مندوب حفاضات", "اسكندريه": "إسكندرية", "مندوب اسكندريه": "مندوب إسكندرية"}
+        "مندوب مالي": "مندوب مالي", "مندوب حفاضات": "مندوب حفاضات", "مندوب عيني": "مندوب عيني", "اسكندريه": "إسكندرية", "مندوب اسكندريه": "مندوب إسكندرية"}
 RESID = {"مصري": "مصري", "بدون اقامه": "بدون إقامة", "بدون اقامة": "بدون إقامة", "لها اقامه": "لها إقامة", "لها اقامة": "لها إقامة",
-         "فيزا": "فيزا", "دار رعايه": "دار رعاية", "استثناء من الاقامة": "استثناء من الإقامة", "ليس اقامه": "بدون إقامة"}
+         "فيزا": "فيزا", "دار رعايه": "دار رعاية", "استثناء من الاقامة": "استثناء من الإقامة", "ليس اقامه": "بدون إقامة",
+         "الخدمة خارج الاقامة": "الخدمة خارج الإقامة", "الخدمه خارج الاقامه": "الخدمة خارج الإقامة", "فلسطيني": "فلسطيني", "فلسطينى": "فلسطيني",
+         "فلسطينى بدون اقامه": "فلسطيني بدون إقامة", "فلسطيني بدون اقامه": "فلسطيني بدون إقامة"}
 
 issues = []  # (رقم الصف، الكود، النوع، التفاصيل، المعالجة)
 def issue(row, code, kind, detail, action):
@@ -120,7 +122,7 @@ def phone(raw, row, code):
 
 def ident(raw):
     t = s(raw).replace(" ", "")
-    if not t:
+    if not t or re.fullmatch(r"0+", t):
         return "", ""
     if re.fullmatch(r"\d{3}-\d{2}[-cC]\d+", t):
         return "", t.upper()          # رقم مفوضية
@@ -153,17 +155,47 @@ def span(a, b):
 wb = openpyxl.load_workbook(SRC, read_only=True, data_only=True)
 ws = wb.worksheets[0]
 rows = []
+header = ()
 for i, r in enumerate(ws.iter_rows(values_only=True), start=1):
     if i == 1:
+        header = r
         continue
     if r and r[0] not in (None, ""):
         rows.append((i, r))
 
+# الأعمدة بتتعرف من اسمها في أول صف (الشيتات بتختلف في الترتيب)، ولو الاسم مش موجود: ترتيب الشيت السنوي القديم
+FIELDS = {  # الحقل: (أسماء ممكنة بعد التوحيد، رقم العمود في الشيت القديم)
+    "code": (["الكود", "كود"], 0), "name": (["اسمالحالة", "الاسم"], 1), "age": (["السن"], 2), "birth": (["تاريخالميلاد"], 3),
+    "diaper": (["تصنيفصرفالحفاضة", "تصنيف"], 4), "desc": (["الوصف", "وصفالحالة"], 6), "nat": (["الجنسية"], 7), "rel": (["الديانة"], 8),
+    "gov": (["المحافظة"], 10), "addr": (["العنوان"], 11), "area": (["المنطقة"], 12), "donor": (["المتبرع"], 13),
+    "issue": (["تاريخسحبالقرار", "تاريخالقرار"], 14), "text": (["القرار", "نصالقرار"], 15), "months": (["المدة"], 16),
+    "start": (["بدايةالقرار"], 17), "end": (["نهايةالقرار"], 18), "method": (["طريقةالاستلام"], 21), "recvname": (["اسمالمستلم"], 22),
+    "nid": (["رقمالقومي", "الرقمالقومي"], 23), "phone": (["رقمهاتفثابت", "رقمالهاتف", "الهاتف"], 24), "idexp": (["تاريخانتهاءالرقمالقومي"], 25),
+    "res": (["موقفالاقامة"], 26), "resexp": (["تاريخانتهاءالاقامة"], 27), "service": (["نوعالخدمة"], 28), "amount": (["قيمةالكفالة", "القيمة"], 29),
+    "status": (["موقفالخدمةمنالصرف", "الموقف"], 30), "inkind": (["تفصيلالعيني"], 34), "notes": (["ملاحظات"], 37), "resp": (["المسؤول"], 38),
+}
+def hn(t):  # توحيد أسماء الأعمدة: من غير مسافات، ة=ه، أ/إ/آ=ا، ى=ي
+    t = re.sub(r"[\s._\-]+", "", str(t or ""))
+    t = re.sub("[إأآ]", "ا", t).replace("ى", "ي").replace("ة", "ه")
+    return re.sub("ا+", "ا", t)
+HN = [hn(h) for h in header]
+C = {}
+for f, (names, old_idx) in FIELDS.items():
+    hit = next((i for n in names for i, h in enumerate(HN) if h == hn(n)), None)
+    C[f] = hit if hit is not None else (old_idx if len(header) > 32 else None)
+missing_cols = [f for f in ("code", "name", "start", "end", "service", "status") if C[f] is None]
+if missing_cols:
+    sys.exit(f"أعمدة أساسية مش موجودة في الشيت: {missing_cols}")
+print("الأعمدة:", {f: (header[i] if i is not None else None) for f, i in C.items()}, file=sys.stderr)
+def g(r, f):
+    i = C.get(f)
+    return r[i] if i is not None and i < len(r) else None
+
 by_code = collections.defaultdict(list)
 for i, r in rows:
-    code = re.sub(r"\s+", "", s(r[0]))
+    code = re.sub(r"\s+", "", s(g(r, "code")))
     if not re.fullmatch(r"\d+", code):
-        issue(i, code, "كود غير صالح", s(r[0]), "الصف اتشال")
+        issue(i, code, "كود غير صالح", s(g(r, "code")), "الصف اتشال")
         continue
     by_code[code].append((i, r))
 
@@ -171,76 +203,78 @@ cases, decisions, used_services = [], [], {}
 dec_seq = 0
 skipped_rows = 0
 for code, items in by_code.items():
-    items.sort(key=lambda x: (x[1][17] or dt.datetime.min))
-    names = collections.Counter(s(r[1]) for _, r in items if s(r[1]))
+    items.sort(key=lambda x: (g(x[1], "start") or dt.datetime.min))
+    names = collections.Counter(s(g(r, "name")) for _, r in items if s(g(r, "name")))
     latest = items[-1][1]
     # بيانات الحالة: آخر قيمة مش فاضية
     def last(idx, fn=s):
         for _, r in reversed(items):
-            v = fn(r[idx])
+            v = fn(g(r, idx))
             if v:
                 return v
         return ""
     row0 = items[-1][0]
-    recv_name = last(22)
+    recv_name = last("recvname")
     if len(names) == 1:
         case_name = next(iter(names))
     else:
-        case_name = recv_name or s(latest[1])
+        case_name = recv_name or s(g(latest, "name"))
         issue(row0, code, "أكثر من مستفيد على نفس الكود", " · ".join(names), f"الملف باسم «{case_name}» وكل خدمة باسم مستفيدها")
     gv, area_from_gov = "", ""
     for i, r in reversed(items):
-        if s(r[10]):
-            gv, area_from_gov = gov(r[10], i, code)
+        if s(g(r, "gov")):
+            gv, area_from_gov = gov(g(r, "gov"), i, code)
             if gv:
                 break
-    nat_raw = last(7)
+    nat_raw = last("nat")
     nat = NAT.get(nat_raw, "")
     if nat_raw and not nat:
         issue(row0, code, "جنسية غير معروفة", nat_raw, "اتسابت فاضية")
-    rel = last(8)
+    rel = last("rel")
     rel = rel if rel in ("مسلم", "غير مسلم", "مسيحي") else ""
-    method_raw = last(21)
+    method_raw = last("method")
     method = RECV.get(method_raw.lower().replace("  ", " ").strip(), RECV.get(method_raw.strip(), ""))
     if method_raw and not method:
         issue(row0, code, "طريقة استلام غير معروفة", method_raw, "اتسابت فاضية")
     nid, unhcr = "", ""
     for _, r in reversed(items):
-        a, b = ident(r[23])
+        a, b = ident(g(r, "nid"))
         nid, unhcr = nid or a, unhcr or b
     ph = ""
     for i, r in reversed(items):
-        if s(r[24]):
-            ph = phone(r[24], i, code)
+        if s(g(r, "phone")):
+            ph = phone(g(r, "phone"), i, code)
             break
     age = 0
     for _, r in reversed(items):
-        if isinstance(r[2], int) and 0 < r[2] < 120:
-            age = r[2]
+        if isinstance(g(r, "age"), int) and 0 < g(r, "age") < 120:
+            age = g(r, "age")
             break
     birth = ""
     for _, r in reversed(items):
-        d = as_date(r[3])
+        d = as_date(g(r, "birth"))
         if d and d.year > 1900:
             birth = ymd(d)
             break
-    res_raw = last(26)
-    res = RESID.get(res_raw, "فوق 60 عام" if "60" in res_raw else "")
-    desc = last(6)
-    served = any(STATUS.get(s(r[30]), ("",))[0] in ("active", "ended", "stopped") for _, r in items)
+    res_raw = last("res")
+    res = RESID.get(res_raw, "فوق 60 عام" if "60" in res_raw else res_raw)
+    if res_raw and res_raw not in RESID and "60" not in res_raw:
+        issue(row0, code, "موقف إقامة غير معتاد", res_raw, "اتحفظ زي ما هو")
+    desc = last("desc")
+    served = any(STATUS.get(s(g(r, "status")), ("",))[0] in ("active", "ended", "stopped") for _, r in items)
     cases.append({
         "code": code, "name": case_name, "age": age or None, "birthDate": birth, "nationality": nat, "religion": rel,
-        "governorate": gv, "address": last(11), "area": last(12) or area_from_gov, "description": desc,
+        "governorate": gv, "address": last("addr"), "area": last("area") or area_from_gov, "description": desc,
         "phone": ph, "unhcr": unhcr, "recvMethod": method, "recvName": recv_name, "recvPhone": ph if method == "SMS" else "",
-        "recvIdNo": nid or unhcr, "idExpiry": ymd(as_date(latest[25])) or s(latest[25]), "residencyStatus": res,
-        "residencyExpiry": ymd(as_date(latest[27])) or s(latest[27]), "dataConfirmed": served,
+        "recvIdNo": nid or unhcr, "idExpiry": ymd(as_date(g(latest, "idexp"))) or s(g(latest, "idexp")), "residencyStatus": res,
+        "residencyExpiry": ymd(as_date(g(latest, "resexp"))) or s(g(latest, "resexp")), "dataConfirmed": served,
     })
 
     # القرارات: الصفوف اللي ليها نفس النص وتاريخ البداية والموقف = قرار واحد بأكثر من خدمة
     groups = collections.OrderedDict()
     for i, r in items:
-        st_raw = s(r[30])
-        svc_raw = s(r[28])
+        st_raw = s(g(r, "status"))
+        svc_raw = s(g(r, "service"))
         if svc_raw not in SERVICES:
             issue(i, code, "نوع خدمة فاضي/غير معروف", svc_raw or "فاضي", "الصف اتشال")
             skipped_rows += 1
@@ -249,52 +283,52 @@ for code, items in by_code.items():
             issue(i, code, "موقف غير معروف", st_raw or "فاضي", "الصف اتشال")
             skipped_rows += 1
             continue
-        if not isinstance(r[17], dt.datetime) or not isinstance(r[18], dt.datetime):
-            issue(i, code, "تاريخ بداية/نهاية ناقص", f"{s(r[17])} / {s(r[18])}", "الصف اتشال")
+        if not isinstance(g(r, "start"), dt.datetime) or not isinstance(g(r, "end"), dt.datetime):
+            issue(i, code, "تاريخ بداية/نهاية ناقص", f"{s(g(r, "start"))} / {s(g(r, "end"))}", "الصف اتشال")
             skipped_rows += 1
             continue
-        key = (s(r[15]), month(r[17]), st_raw, s(r[14]))
+        key = (s(g(r, "text")), month(g(r, "start")), st_raw, s(g(r, "issue")))
         groups.setdefault(key, []).append((i, r))
     for (text, _start, st_raw, issue_raw), grp in groups.items():
         status, reason, needs_donation = STATUS[st_raw]
         r0 = grp[0][1]
-        start = month(r0[17])
-        iss = as_date(r0[14])
+        start = month(g(r0, "start"))
+        iss = as_date(g(r0, "issue"))
         text_out = text
         if not iss:
             if issue_raw:
                 text_out = (text + f"\n(مرجع السحب: {issue_raw})").strip()
-            iss = r0[17].date()
+            iss = g(r0, "start").date()
         dec_seq += 1
         lines = []
         for i, r in grp:
-            svc_name, kind, cycle, follow = SERVICES[s(r[28])]
+            svc_name, kind, cycle, follow = SERVICES[s(g(r, "service"))]
             used_services[svc_name] = (kind, cycle, follow)
-            st, en = month(r[17]), month(r[18])
+            st, en = month(g(r, "start")), month(g(r, "end"))
             if en < st:
                 issue(i, code, "النهاية قبل البداية", f"{st} → {en}", "النهاية = البداية")
                 en = st
             n = span(st, en)
-            written = r[16] if isinstance(r[16], int) and r[16] > 0 else 0
+            written = g(r, "months") if isinstance(g(r, "months"), int) and g(r, "months") > 0 else 0
             note_bits = []
             if written and written != n:
                 note_bits.append(f"المدة المكتوبة {written} شهر والمحسوبة من التواريخ {n}")
-            amt = r[29] if isinstance(r[29], (int, float)) else None
+            amt = g(r, "amount") if isinstance(g(r, "amount"), (int, float)) else None
             if amt is None:
                 amt = 0
                 if kind in ("financial", "card") and status == "active":
                     issue(i, code, "قيمة ناقصة لخدمة مستمرة", svc_name, "القيمة = 0 — لازم تتعدل قبل الصرف")
-            beneficiary = s(r[1])
+            beneficiary = s(g(r, "name"))
             extra = []
-            if s(r[34]):
-                extra.append(f"تفصيل العيني: {s(r[34])}")
-            if s(r[37]):
-                extra.append(s(r[37]))
-            c36 = s(r[38])
+            if s(g(r, "inkind")):
+                extra.append(f"تفصيل العيني: {s(g(r, "inkind"))}")
+            if s(g(r, "notes")):
+                extra.append(s(g(r, "notes")))
+            c36 = s(g(r, "resp"))
             if c36:
                 # كلمة واحدة قصيرة = اسم الموظفة المسؤولة، غير كده ملاحظة
                 extra.append(f"المسؤول: {c36}" if re.fullmatch(r"[\u0600-\u06FF]{2,6}", c36) else c36)
-            cat = s(r[4])
+            cat = s(g(r, "diaper"))
             cat = "مرضية" if cat in ("مرضيه", "مرضية") else "عادية" if cat in ("عاديه", "عادية") else ""
             lines.append({
                 "service": svc_name, "beneficiary": "" if beneficiary == case_name else beneficiary, "amount": amt,
@@ -304,7 +338,7 @@ for code, items in by_code.items():
         decisions.append({
             # مفتاح ثابت من محتوى القرار: إعادة الرفع ما بتكررش القرارات
             "key": "xlsx:" + hashlib.md5("|".join([code, start, text, st_raw, issue_raw] + sorted(l["service"] + "/" + l["beneficiary"] + "/" + l["end"] for l in lines)).encode()).hexdigest()[:20],
-            "no": f"ق-{dec_seq:05d}", "code": code, "issueDate": ymd(iss), "text": text_out, "donor": s(r0[13]),
+            "no": f"ق-{dec_seq:05d}", "code": code, "issueDate": ymd(iss), "text": text_out, "donor": s(g(r0, "donor")),
             "status": status, "stopReason": reason, "needsDonation": needs_donation, "sourceStatus": st_raw, "lines": lines,
         })
 

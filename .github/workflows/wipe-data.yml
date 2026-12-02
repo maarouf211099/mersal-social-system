@@ -1,0 +1,30 @@
+# ⚠️ لمرة واحدة: مسح بيانات التشغيل قبل رفع شيت القرارات الجديد — بيتشال من الريبو بعد الاستخدام
+name: wipe-data
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "اكتب: امسح-كل-البيانات"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-mersal-social
+  cancel-in-progress: false
+
+jobs:
+  wipe:
+    runs-on: [self-hosted, mersal-social]
+    env:
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'D:\apis\mersal-social' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --ignore-scripts
+      - run: npx prisma generate
+      - name: نسخة احتياطية ثم مسح
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: node scripts/wipe-data.mjs --dir "$env:DEPLOY_DIR" --confirm "$env:CONFIRM"
