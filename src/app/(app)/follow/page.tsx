@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/perms";
 import { loadEnts } from "@/lib/entitlements";
 import { getSettings } from "@/lib/settings";
@@ -21,7 +22,7 @@ const VIEWS = [{ key: "open", label: "مفتوحة" }, { key: "noans", label: "�
 export default async function FollowPage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
   const sp = await searchParams;
-  const m = monthOf(sp), view = one(sp.view) || "open", q = one(sp.q).trim(), stage = one(sp.stage), method = one(sp.method);
+  const m = monthOf(sp), view = one(sp.view) || "open", q = one(sp.q).trim(), stage = one(sp.stage), method = one(sp.method), who = one(sp.who);
   const st = await getSettings();
   const [ents, names] = await Promise.all([loadEnts({ OR: [
     { month: m, OR: [{ sentAt: { not: null } }, { legacySent: true }] },
@@ -29,6 +30,9 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
     { month: { lt: m, gte: addMonths(m, -3) }, sentAt: { not: null }, followResult: "none", stoppedAt: null },
   ] }, st.followDays), userNames()]);
   const base = ents.filter((e) => followRequired(e.kind, e.line.service.needsFollow) && e.stage !== "missing"); // الناقص مكانه «استكمال البيانات»
+  // المسؤول عن المتابعة = اللي مهمة المتابعة متسندة له
+  const followTasks = base.length ? await prisma.task.findMany({ where: { kind: "follow", entitlementId: { in: base.map((e) => e.id) } }, select: { entitlementId: true, assigneeId: true } }) : [];
+  const ownerOf = new Map(followTasks.map((t) => [t.entitlementId!, t.assigneeId]));
   const stageCount = new Map<string, number>();
   base.forEach((e) => stageCount.set(e.stage, (stageCount.get(e.stage) ?? 0) + 1));
   const methods = [...new Set(base.map((e) => e.case.recvMethod).filter(Boolean))].sort();
@@ -41,6 +45,7 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
       if (view === "noans" && e.stage !== "noans") return false;
     }
     if (method && (method === "_none" ? e.case.recvMethod : e.case.recvMethod !== method)) return false;
+    if (who && (who === "_none" ? ownerOf.get(e.id) : ownerOf.get(e.id) !== who)) return false;
     return !q || e.caseCode.includes(q) || e.case.name.includes(q) || e.case.phone.includes(q);
   });
   return (
@@ -49,7 +54,7 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
         <MonthSelect value={m} options={monthOpts(m)} />
       </PageHead>
       <div className="toolbar">
-        <Seg current={stage ? "" : view} items={VIEWS.map((v) => ({ ...v, href: `/follow${qs({ m, view: v.key, method })}` }))} />
+        <Seg current={stage ? "" : view} items={VIEWS.map((v) => ({ ...v, href: `/follow${qs({ m, view: v.key, method, who })}` }))} />
       </div>
       <form className="toolbar filters">
         <input type="hidden" name="m" value={m} /><input type="hidden" name="view" value={view} />
@@ -62,12 +67,15 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
         <label className="field"><span>طريقة الصرف</span>
           <AutoSubmitSelect name="method" defaultValue={method}><option value="">الكل</option>{methods.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجلة</option></AutoSubmitSelect>
         </label>
+        <label className="field"><span>المسؤول</span>
+          <AutoSubmitSelect name="who" defaultValue={who}><option value="">الكل</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="_none">غير مسندة</option></AutoSubmitSelect>
+        </label>
         <label className="field grow"><span>بحث</span><input type="search" name="q" defaultValue={q} placeholder="كود، اسم، هاتف" /></label>
-        <div className="auto inline"><button className="btn secondary">بحث</button>{(stage || method || q) && <Link className="btn ghost" href={`/follow${qs({ m, view })}`}>مسح</Link>}</div>
+        <div className="auto inline"><button className="btn secondary">بحث</button>{(stage || method || q || who) && <Link className="btn ghost" href={`/follow${qs({ m, view })}`}>مسح</Link>}</div>
       </form>
       {stage === "notpaid" && <div className="alert warn"><span>دول اللي ردوا وقالوا لسه ما صرفوش. كلّمهم تاني: لو صرفوا اضغط «اتصرف بعد المعاودة» والحالة تتقفل للشهر.</span></div>}
       <div className="card">
-        <Table wide heads={["الحالة", "الخدمة", "طريقة الصرف", "المحاولات", "الموقف", "تسجيل نتيجة الاتصال"]} empty="لا توجد متابعات في هذا العرض.">
+        <Table wide heads={["الحالة", "الخدمة", "طريقة الصرف", "المسؤول", "المحاولات", "الموقف", "تسجيل نتيجة الاتصال"]} empty="لا توجد متابعات في هذا العرض.">
           {list.map((e) => {
             const last = e.attempts[e.attempts.length - 1];
             const late = (e.stage === "noans" && e.followResult === "no_answer") || e.stage === "notpaid";
@@ -76,6 +84,7 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
                 <td><CaseLink code={e.caseCode} name={e.case.name} /><span className="cell-sub num">{e.case.phone}</span>{e.month !== m && <span className="cell-sub"><Badge tone="warn">مؤجل من {fmtMonth(e.month)}</Badge></span>}</td>
                 <td>{e.serviceName}{e.line.beneficiary && <span className="cell-sub">المستفيد: {e.line.beneficiary}</span>}<span className="cell-sub">{money(e.transferred || e.amountN)} ج{e.transfer ? ` · ${fmtDate(e.transfer.date)}` : ""}</span></td>
                 <td className="nowrap">{e.case.recvMethod || <span className="miss">غير مسجلة</span>}{e.case.recvPhone && <span className="cell-sub num">{e.case.recvPhone}</span>}{e.transfer && e.transfer.method !== e.case.recvMethod && <span className="cell-sub">اتحوّل: {e.transfer.method}</span>}</td>
+                <td className="nowrap">{ownerOf.get(e.id) ? names.name(ownerOf.get(e.id)) : <span className="muted">غير مسندة</span>}</td>
                 <td className="nowrap"><b style={{ color: e.followDone ? "var(--ok)" : "var(--bad)" }}>{e.attempts.length}/3</b>{last && <span className="cell-sub">{fmtTs(last.createdAt)} · {names.name(last.userId)}</span>}</td>
                 <td><StageBadge stage={e.stage} kind={e.kind} />{e.notPaidReason && <span className="cell-sub">{e.notPaidReason}{e.notPaidAction ? ` · ${e.notPaidAction}` : ""}</span>}</td>
                 <td>

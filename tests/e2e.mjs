@@ -283,6 +283,10 @@ ok(await p.locator(".month-select select").inputValue() === prevM, "اختيار
 
 // ── المتابعة: طريقة الصرف + فلتر الموقف
 await go(`/follow?m=${month}&view=all`);
+ok(await p.locator('form.filters select[name="who"] option[value="_none"]').count() === 1 && await p.locator("th", { hasText: "المسؤول" }).count() === 1, "المتابعة: فلتر وعمود «المسؤول»");
+await go(`/data?m=${month}&view=all`);
+ok(await p.locator('form select[name="who"]').count() === 1, "استكمال البيانات: فلتر «المسؤول»");
+await go(`/follow?m=${month}&view=all`);
 ok(await p.locator("th", { hasText: "طريقة الصرف" }).count() === 1 && await p.locator('form.filters select[name="stage"] option[value="notpaid"]').count() === 1, "المتابعة: عمود طريقة الصرف وفلتر الموقف");
 
 // ── دليل العمل: نافذة منبثقة فيها دورة الحالة

@@ -6,7 +6,7 @@ import { fmtMonth } from "@/lib/months";
 import { fmtTs } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { CaseLink, PageHead, Table } from "@/components/ui";
-import { MonthSelect } from "@/components/client";
+import { AutoSubmitSelect, MonthSelect } from "@/components/client";
 import { Icon } from "@/components/icons";
 
 const VIEWS = [{ key: "missing", label: "محتاجة استكمال" }, { key: "noans", label: "3 محاولات بدون رد" }, { key: "all", label: "الكل" }];
@@ -15,24 +15,28 @@ const VIEWS = [{ key: "missing", label: "محتاجة استكمال" }, { key: 
 export default async function DataPage({ searchParams }: { searchParams: SP }) {
   await requirePageUser();
   const sp = await searchParams;
-  const m = monthOf(sp), view = one(sp.view) || "missing", q = one(sp.q).trim();
+  const m = monthOf(sp), view = one(sp.view) || "missing", q = one(sp.q).trim(), who = one(sp.who);
   const [all, names] = await Promise.all([dataList(m), userNames()]);
-  const count = (k: string) => all.filter((r) => (k === "all" ? true : k === "noans" ? r.tries >= 3 : r.stage === k && r.tries < 3)).length;
-  const rows = all.filter((r) => (view === "all" || (view === "noans" ? r.tries >= 3 : r.stage === view && r.tries < 3)) && (!q || r.code.includes(q) || r.name.includes(q) || r.phone.includes(q)));
+  const mine = (r: (typeof all)[number]) => !who || (who === "_none" ? !r.assignee : r.assignee === who);
+  const count = (k: string) => all.filter(mine).filter((r) => (k === "all" ? true : k === "noans" ? r.tries >= 3 : r.stage === k && r.tries < 3)).length;
+  const rows = all.filter(mine).filter((r) => (view === "all" || (view === "noans" ? r.tries >= 3 : r.stage === view && r.tries < 3)) && (!q || r.code.includes(q) || r.name.includes(q) || r.phone.includes(q)));
   return (
     <>
       <PageHead title="استكمال البيانات" sub="الحالات اللي عندها صرف الشهر ده (أو مؤجل) وبيانات الاستلام ناقصة: الهاتف، اسم المستلم، الرقم القومي، موقف الإقامة وتاريخ انتهائها. مش بتتبعت ولا بتنزل المتابعة لحد ما تكمل.">
         <MonthSelect value={m} options={monthOpts(m)} />
       </PageHead>
       <div className="tabs" role="tablist">
-        {VIEWS.map((v) => <Link key={v.key} role="tab" href={`/data${qs({ m, view: v.key })}`} aria-current={view === v.key ? "page" : undefined}>{v.label}<span className="tab-count">{count(v.key)}</span></Link>)}
+        {VIEWS.map((v) => <Link key={v.key} role="tab" href={`/data${qs({ m, view: v.key, who })}`} aria-current={view === v.key ? "page" : undefined}>{v.label}<span className="tab-count">{count(v.key)}</span></Link>)}
       </div>
       <form className="toolbar">
         <input type="hidden" name="m" value={m} /><input type="hidden" name="view" value={view} />
+        <label className="field"><span>المسؤول</span>
+          <AutoSubmitSelect name="who" defaultValue={who}><option value="">الكل</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="_none">غير مسندة</option></AutoSubmitSelect>
+        </label>
         <label className="field grow"><span>بحث</span><input type="search" name="q" defaultValue={q} placeholder="كود، اسم، هاتف" /></label>
         <button className="btn secondary auto">بحث</button>
         <span className="spacer" />
-        <a className="btn secondary auto" href={`/api/export/data${qs({ m, view, format: "xlsx" })}`}><Icon.download /> تصدير Excel</a>
+        <a className="btn secondary auto" href={`/api/export/data${qs({ m, view, who, format: "xlsx" })}`}><Icon.download /> تصدير Excel</a>
       </form>
       <div className="card">
         <Table wide heads={["الحالة", "رقم الهاتف", "الناقص", "الخدمات المستنية", "محاولات الاتصال", "المسؤول", ""]} empty="مفيش حالات في القائمة دي.">
