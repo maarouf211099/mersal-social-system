@@ -65,5 +65,6 @@ jobs:
           $extra = @()
           if ($env:RESET -eq 'true') { $extra += '--reset' }
           if ($env:DEACTIVATE -eq 'true') { $extra += '--deactivate' }
-          node scripts/create-users.mjs --dir "$env:DEPLOY_DIR" --role "$env:ROLE" --password "$env:PW" @extra @list
+          if ($env:PW) { $extra += @('--password', $env:PW) }
+          node scripts/create-users.mjs --dir "$env:DEPLOY_DIR" --role "$env:ROLE" @extra @list
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

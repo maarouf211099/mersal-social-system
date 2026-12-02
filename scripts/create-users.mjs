@@ -15,7 +15,8 @@ for (let i = 0; i < argv.length; i++) {
   const x = argv[i];
   if (x === "--reset") flags.reset = true;
   else if (x === "--deactivate") flags.deactivate = true; // إيقاف الحسابات المذكورة وتسجيل خروجها من كل الأجهزة
-  else if (x.startsWith("--")) flags[x.slice(2)] = argv[++i];
+  // قيمة الخيار هي اللي بعده، إلا لو اللي بعده خيار تاني (PowerShell بيشيل القيم الفاضية)
+  else if (x.startsWith("--")) flags[x.slice(2)] = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "";
   else people.push(x);
 }
 const ROLES = ["admin", "supervisor", "finance", "staff", "viewer"];
