@@ -32,7 +32,7 @@ export async function closingCandidates(): Promise<ClosingRow[]> {
   const cm = currentMonth();
   const ents = await loadEnts({
     month: { gte: addMonths(cm, -3), lte: addMonths(cm, 1) }, // الشهر الجاي بيتولّد بدري (قفل الشهر يوم 15)
-    line: { stoppedAt: null, decision: { status: "active" } },
+    line: { status: "active", stoppedAt: null, decision: { status: "active" } },
   }, st.followDays, [{ month: "desc" }]);
   if (!ents.length) return [];
   // محاولات البيانات بدون رد ورا بعض (من آخر محاولة) لكل حالة

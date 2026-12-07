@@ -326,6 +326,26 @@ const nPeople = Math.min(2, await people.count());
 for (let i = 0; i < nPeople; i++) await people.nth(i).click();
 ok((await submit(nPeople > 1 ? `إسناد المهمة لـ ${nPeople} موظفين` : "إنشاء المهمة")).includes(nPeople > 1 ? `لـ ${nPeople} موظفين` : "تم إنشاء المهمة"), "إسناد مهمة من نوع محدد لموظفين بمدة شهر");
 
+// ── القرار غير المستمر للحصر بس: بيطلع من استكمال البيانات ودورة الصرف
+await go("/decisions/new");
+await p.locator('input[name="code"]').fill("5003"); await p.locator('input[name="name"]').fill("حالة حصر");
+await p.getByLabel("تاريخ القرار").fill(prevDay5);
+await p.locator('input[name="amount"]').first().fill("700"); await p.locator('input[name="months"]').first().fill("3");
+await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5003/); await p.waitForLoadState("networkidle");
+await go(`/cycle?m=${month}`);
+await p.getByRole("button", { name: /^توليد استحقاقات/ }).click(); await p.waitForSelector(".alert.ok, .alert.bad"); await p.waitForLoadState("networkidle");
+await go(`/data?m=${month}&view=all`);
+const inDataBefore = await p.locator("td", { hasText: "5003" }).count();
+await go("/cases?q=5003");
+await p.locator('table.grouped input[name="ids"]').first().check();
+await p.locator('.bulk-bar select[name="status"]').selectOption("closed");
+await p.locator('.bulk-bar input[name="reason"]').fill("حصر فقط");
+await submit("إيقاف المحدد");
+await go(`/data?m=${month}&view=all`);
+const inDataAfter = await p.locator("td", { hasText: "5003" }).count();
+await go(`/cycle?m=${month}`);
+ok(inDataBefore > 0 && inDataAfter === 0 && await p.locator("td", { hasText: "5003" }).count() === 0, "القرار «غلق» بيطلع من استكمال البيانات ودورة الصرف");
+
 // ── المستخدمون: تغيير كلمة المرور مباشرة ثم الحذف
 await go("/admin/users");
 const staffRow = p.locator("tr", { hasText: "staff.test@mersal-ngo.org" });

@@ -7,16 +7,18 @@ import { STAGES, type Stage } from "./stage";
 import { addMonths, fmtMonth } from "./months";
 import { fmtTs } from "./format";
 
+/** خدمة شغالة: القرار والخدمة «مستمرة» — غير كده (متوقفة/تمت/استبعاد/غلق) للحصر بس ومش بتدخل الصرف ولا استكمال البيانات */
+export const ACTIVE_SERVICE = { line: { status: "active" as const, stoppedAt: null, decision: { status: "active" as const } } };
+
 /**
- * استحقاقات الشهر + المؤجل: أي شهر سابق (لحد 3 شهور) ما اتبعتش ولا اتوقف، والخدمة لسه شغالة —
- * بيظهر في دفعة الشهر الجديد ويتشغّل عليه هو والشهر الجديد عادي.
+ * استحقاقات الشهر + المؤجل: أي شهر سابق (لحد 3 شهور) ما اتبعتش ولا اتوقف — بيظهر في دفعة الشهر الجديد ويتشغّل عليه عادي.
+ * اللي اتبعت فعلاً بيفضل ظاهر حتى لو القرار اتغيرت حالته بعدين (عشان المتابعة والتاريخ).
  */
 export function monthWithDeferred(m: string): Prisma.EntitlementWhereInput {
   return {
     OR: [
-      { month: m },
-      { month: { lt: m, gte: addMonths(m, -3) }, sentAt: null, legacySent: false, stoppedAt: null,
-        line: { stoppedAt: null, decision: { status: { in: ["active", "ended"] } } } },
+      { month: m, OR: [{ sentAt: { not: null } }, { legacySent: true }, ACTIVE_SERVICE] },
+      { month: { lt: m, gte: addMonths(m, -3) }, sentAt: null, legacySent: false, stoppedAt: null, ...ACTIVE_SERVICE },
     ],
   };
 }

@@ -45,7 +45,7 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
   const list = (await prisma.decision.findMany({ where: { id: { in: viewIds } }, include: { case: true, lines: { include: { service: true } } } }))
     .map((d) => ({ ...d, end: endOf.get(d.id) ?? d.lines.reduce((a, l) => (l.endMonth > a ? l.endMonth : a), "") })).sort((a, b) => a.end.localeCompare(b.end));
   const hint = {
-    ending: `قرارات مستمرة آخر شهر فيها ${fmtMonth(m)}. راجعها قبل قفل الشهر: أرسلها للتجديد، أو أغلقها كمنتهية (شهرها الأخير بيتصرف عادي)، أو أوقفها بسبب.`,
+    ending: `قرارات مستمرة آخر شهر فيها ${fmtMonth(m)}. راجعها قبل قفل الشهر: أرسلها للتجديد، أو أغلقها «تمت»، أو أوقفها بسبب. أي حالة غير «مستمرة» بتطلع من الصرف واستكمال البيانات (اللي ما اتبعتش بيتوقف).`,
     soon: `قرارات مستمرة آخر شهر فيها خلال ${st.renewLead} شهر من ${fmtMonth(m)} ولسه ما اتبعتتش للتجديد. أول ما تتبعت بتنتقل لـ«أُرسلت للتجديد».`,
     sent: "قرارات أُرسلت للتجديد ولم يُسجل لها قرار جديد بعد.",
     ended: `قرارات حالتها «مستمر» وانتهت كل خدماتها قبل ${fmtMonth(cm)}. لا يُنشأ لها أي استحقاق، وتحتاج إغلاقاً رسمياً.`,

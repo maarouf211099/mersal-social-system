@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { ACTIVE_SERVICE } from "./cycle-list";
 import { loadEnts, type Ent } from "./entitlements";
 import { addMonths, currentMonth, monthRange } from "./months";
 import { FINAL, NOT_RECEIVED, type Stage } from "./stage";
@@ -17,6 +18,8 @@ function effStatus(status: string, end: string) { return status === "active" && 
 export async function monthEnts(m: string, f: Filter, followDays: number): Promise<Ent[]> {
   const ents = await loadEnts({
     month: m,
+    // اللي حالته غير «مستمرة» ومااتبعتش: للحصر بس ومش بيتحسب في الدورة
+    OR: [{ sentAt: { not: null } }, { legacySent: true }, ACTIVE_SERVICE],
     ...(f.svc ? { line: { serviceId: f.svc } } : {}),
     ...(hasCaseF(f) ? { case: caseWhere(f) } : {}),
   }, followDays);

@@ -107,14 +107,15 @@ export async function stopDecisions(_p: State, f: FormData): Promise<State> {
         if (d.status !== "active") continue;
         await tx.decision.update({ where: { id }, data: { status, stopReason: reason, stoppedAt: new Date(), stoppedById: u.id } });
         await tx.decisionLine.updateMany({ where: { decisionId: id, status: "active" }, data: { status } });
-        // الإغلاق كمنتهي: استحقاقات الشهور اللي جوه مدة القرار (زي الشهر الأخير) تفضل وتتصرف عادي
-        const lastMonth = status === "ended" ? (await tx.decisionLine.aggregate({ where: { decisionId: id }, _max: { endMonth: true } }))._max.endMonth ?? "" : "";
-        const month = status === "ended" && lastMonth >= cm ? { gt: lastMonth } : { gte: cm };
-        const ents = await tx.entitlement.findMany({ where: { decisionId: id, sentAt: null, legacySent: false, stoppedAt: null, month }, select: { id: true } });
+        // أي حالة غير «مستمرة» = للحصر بس: كل اللي ما اتبعتش من القرار بيتوقف (حتى المؤجل)
+        const ents = await tx.entitlement.findMany({ where: { decisionId: id, sentAt: null, legacySent: false, stoppedAt: null }, select: { id: true } });
         if (ents.length) {
           await tx.entitlement.updateMany({ where: { id: { in: ents.map((e) => e.id) } }, data: { stoppedAt: new Date(), stoppedReason: reason } });
           await tx.task.updateMany({ where: { entitlementId: { in: ents.map((e) => e.id) }, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "cancelled", result: `أُلغيت: ${reason}` } });
         }
+        // لو الحالة مالهاش قرار مستمر تاني: مهام استكمال بياناتها بتتلغي
+        if (!(await tx.decision.count({ where: { caseCode: d.caseCode, status: "active" } })))
+          await tx.task.updateMany({ where: { kind: "confirm", caseCode: d.caseCode, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "cancelled", result: `أُلغيت: القرار ${DEC_STATUS_LABELS[status]}` } });
         await logOp(tx, u.id, AUTO_OPS.closeDecision, { caseCode: d.caseCode, result: `${d.no} · ${DEC_STATUS_LABELS[status]} · ${reason}`, ref: id });
       }
       await logAudit(tx, u.id, "decision_status", `${ids.length} قرار`, { status, reason, ids });
