@@ -16,7 +16,7 @@ export const auth = cache(async (): Promise<AppUser | null> => {
   const claims = await verifySession(jar.get(SESSION_COOKIE)?.value);
   if (!claims) return null;
   const u = await prisma.user.findUnique({ where: { id: claims.sub } });
-  if (!u || !u.isActive || u.sessionVersion !== claims.ver) return null;
+  if (!u || !u.isActive || u.deletedAt || u.sessionVersion !== claims.ver) return null;
   return { id: u.id, email: u.email, name: u.name, role: u.role, team: u.team, mustChangePassword: u.mustChangePassword, perms: (u.perms as UserPerms) ?? null };
 });
 

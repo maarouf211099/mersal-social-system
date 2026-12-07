@@ -32,9 +32,10 @@ export function caseWhere(f: CaseFilter) {
       ...(f.svc ? [{ serviceId: f.svc }] : []),
       ...(f.start ? [{ startMonth: f.start }] : []),
       ...(f.end ? [{ endMonth: f.end }] : []),
-      ...(f.status === "active" ? [{ decision: { status: "active" as const }, endMonth: { gte: cm } }]
-        : f.status === "ended" ? [{ OR: [{ decision: { status: "ended" as const } }, { decision: { status: "active" as const }, endMonth: { lt: cm } }] }]
-        : f.status ? [{ decision: { status: f.status as any } }] : []),
+      // حالة الخدمة نفسها، أو حالة قرارها
+      ...(f.status === "active" ? [{ status: "active" as const, decision: { status: "active" as const }, endMonth: { gte: cm } }]
+        : f.status === "ended" ? [{ OR: [{ status: "ended" as const }, { decision: { status: "ended" as const } }, { status: "active" as const, decision: { status: "active" as const }, endMonth: { lt: cm } }] }]
+        : f.status ? [{ OR: [{ status: f.status as any }, { decision: { status: f.status as any } }] }] : []),
       ...(f.donation === "1" ? [{ decision: { needsDonation: true } }] : []),
       // تاريخ القرار (من / إلى)
       ...(f.from || f.to ? [{ decision: { issueDate: { ...(f.from ? { gte: new Date(`${f.from}T00:00:00Z`) } : {}), ...(f.to ? { lte: new Date(`${f.to}T00:00:00Z`) } : {}) } } }] : []),
@@ -117,7 +118,7 @@ export async function casesSheet(f: CaseFilter) {
       const pl = byLine.get(l.id);
       rows.push([
         ...caseCols,
-        d.no, fmtDate(d.issueDate), d.donor, d.text, DEC_STATUS_LABELS[l.stoppedAt ? "stopped" : lineStatus(d.status, l.endMonth, cm)], l.stopReason || d.stopReason, d.needsDonation ? "نعم" : "", RENEWAL_LABELS[d.renewalStatus],
+        d.no, fmtDate(d.issueDate), d.donor, d.text, DEC_STATUS_LABELS[l.status !== "active" ? l.status : lineStatus(d.status, l.endMonth, cm)], l.stopReason || d.stopReason, d.needsDonation ? "نعم" : "", RENEWAL_LABELS[d.renewalStatus],
         l.service.name, l.beneficiary, l.category, Number(l.amount), l.months, fmtMonth(l.startMonth), fmtMonth(l.endMonth), l.extendedBy || "",
         pl?.n ?? 0, pl?.last ? fmtMonth(pl.last) : "",
         ...tail,

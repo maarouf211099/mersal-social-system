@@ -137,3 +137,35 @@ export async function saveUserPerms(_p: State, f: FormData): Promise<State> {
     return reset ? `رجعت صلاحيات ${target.name} لصلاحيات دوره.` : `اتحفظت صلاحيات ${target.name}: ${pages.length} صفحة · ${actions.length} إجراء.`;
   });
 }
+
+/** تغيير كلمة مرور موظف مباشرة (من غير كلمة مؤقتة ومن غير ما يتطلب تغييرها) — بيسجّل خروجه من كل الأجهزة */
+export async function setUserPassword(_p: State, f: FormData): Promise<State> {
+  return run("admin", async (u) => {
+    const id = str(f, "id"), pw = String(f.get("password") ?? ""), pw2 = String(f.get("password2") ?? "");
+    if (pw.length < 10) fail("كلمة المرور لازم 10 حروف على الأقل.");
+    if (pw !== pw2) fail("كلمتين المرور مش زي بعض.");
+    const t = await prisma.user.findUniqueOrThrow({ where: { id } });
+    if (t.deletedAt) fail("الحساب ده محذوف.");
+    await prisma.user.update({ where: { id }, data: { passwordHash: await bcrypt.hash(pw, 12), mustChangePassword: false, isActive: true, sessionVersion: { increment: 1 } } });
+    await prisma.auditLog.create({ data: { userId: u.id, action: "password_set", target: t.email } });
+    return `اتغيرت كلمة مرور ${t.name}. يدخل بيها على طول.`;
+  });
+}
+
+/** حذف مستخدم: مايقدرش يدخل تاني ومش بيظهر في القوائم، واسمه بيفضل على العمليات اللي عملها قبل كده */
+export async function deleteUser(_p: State, f: FormData): Promise<State> {
+  return run("admin", async (u) => {
+    const id = str(f, "id");
+    if (id === u.id) fail("مينفعش تحذف حسابك.");
+    const t = await prisma.user.findUniqueOrThrow({ where: { id } });
+    if (t.deletedAt) fail("الحساب محذوف بالفعل.");
+    if (t.role === "admin" && (await prisma.user.count({ where: { role: "admin", isActive: true, deletedAt: null } })) <= 1) fail("ده آخر مدير نشط — مينفعش يتحذف.");
+    await prisma.$transaction([
+      // الإيميل بيتحرر عشان ينفع يتعمل بيه حساب جديد بعد كده
+      prisma.user.update({ where: { id }, data: { deletedAt: new Date(), isActive: false, sessionVersion: { increment: 1 }, email: `${t.email}#deleted-${Date.now()}` } }),
+      prisma.task.updateMany({ where: { assigneeId: id, status: { in: ["new", "in_progress", "stuck"] } }, data: { assigneeId: null } }),
+      prisma.auditLog.create({ data: { userId: u.id, action: "user_deleted", target: t.email, meta: { name: t.name, role: t.role } } }),
+    ]);
+    return `اتحذف ${t.name}. المهام المفتوحة اللي كانت متسندة له بقت «غير مسندة».`;
+  });
+}

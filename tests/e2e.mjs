@@ -297,7 +297,9 @@ ok((await submit("إرسال الأكواد للتجديد")).includes("مش م�
 await go(`/renewal?m=${month}&view=soon`);
 ok(await p.locator("td", { hasText: "5001" }).count() === 0, "اللي اتبعت للتجديد بيطلع من «تنتهي خلال…»");
 await go("/decisions/new");
-ok(await p.locator('select[name="status"] option').allInnerTexts().then((x) => ["مستمرة", "متوقفة", "تمت", "استبعاد", "غلق"].every((v) => x.includes(v))), "حالة القرار في التسجيل بالخمس اختيارات");
+ok(await p.locator('select[name="lineStatus"] option').allInnerTexts().then((x) => ["مستمرة", "متوقفة", "تمت", "استبعاد", "غلق"].every((v) => x.includes(v))), "حالة الخدمة جوه «الخدمات في القرار» بالخمس اختيارات");
+await p.locator('input[name="months"]').first().fill("0");
+ok(await p.locator('input[name="months"]').first().inputValue() === "0", "مدة القرار بتقبل 0");
 await go(`/cases?from=${month}-01`);
 ok(await p.locator('input[name="from"]').inputValue() === `${month}-01`, "فلتر تاريخ القرار");
 await go("/cases?q=5001");
@@ -323,6 +325,23 @@ const people = p.locator("details.new-task .person");
 const nPeople = Math.min(2, await people.count());
 for (let i = 0; i < nPeople; i++) await people.nth(i).click();
 ok((await submit(nPeople > 1 ? `إسناد المهمة لـ ${nPeople} موظفين` : "إنشاء المهمة")).includes(nPeople > 1 ? `لـ ${nPeople} موظفين` : "تم إنشاء المهمة"), "إسناد مهمة من نوع محدد لموظفين بمدة شهر");
+
+// ── المستخدمون: تغيير كلمة المرور مباشرة ثم الحذف
+await go("/admin/users");
+const staffRow = p.locator("tr", { hasText: "staff.test@mersal-ngo.org" });
+await staffRow.locator("summary", { hasText: "تغيير كلمة المرور" }).click();
+await staffRow.locator('input[name="password"]').fill("Direct-Pass-2026"); await staffRow.locator('input[name="password2"]').fill("Direct-Pass-2026");
+ok((await submit("حفظ كلمة المرور")).includes("اتغيرت كلمة مرور"), "تغيير كلمة مرور موظف مباشرة");
+const c3 = await browser.newContext(); const s3 = await c3.newPage();
+await s3.goto(BASE + "/login"); await s3.getByLabel("الإيميل").fill("staff.test@mersal-ngo.org"); await s3.getByLabel("كلمة المرور").fill("Direct-Pass-2026");
+await s3.getByRole("button", { name: "دخول" }).click(); await s3.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 15000 }).catch(() => {});
+ok(!s3.url().includes("/login") && !s3.url().includes("/account"), "الموظف بيدخل بالكلمة الجديدة على طول من غير تغيير");
+await go("/admin/users");
+await p.locator("tr", { hasText: "staff.test@mersal-ngo.org" }).locator("summary", { hasText: "حذف" }).click();
+ok((await submit("تأكيد الحذف")).includes("اتحذف"), "حذف مستخدم");
+await s3.goto(BASE + "/my"); await s3.waitForURL(/login/, { timeout: 15000 }).catch(() => {});
+ok(s3.url().includes("/login"), "المستخدم المحذوف اتسجل خروجه ومايقدرش يكمل");
+await c3.close();
 
 ok(errors.length === 0, `أخطاء المتصفح: ${errors.length ? errors.join(" | ") : "لا يوجد"}`);
 await browser.close();

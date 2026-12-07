@@ -113,7 +113,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
                     {lines.length === 0 ? (
                       <tr><td />{caseCells}<td colSpan={6} className="muted">لا توجد قرارات{hasLineFilter ? " بهذه الفلاتر" : ""}</td>{tailCells}</tr>
                     ) : lines.map(({ d, l }, i) => {
-                      const st = l.stoppedAt ? "stopped" : lineStatus(d.status, l.endMonth, cm);
+                      const st = l.status !== "active" ? l.status : lineStatus(d.status, l.endMonth, cm);
                       return (
                         <tr key={l.id}>
                           <td>{lines.findIndex((x) => x.d.id === d.id) === i && d.status === "active" && can(u, "decision.stop") && <input type="checkbox" name="ids" value={d.id} aria-label={`تحديد قرار ${d.no}`} title={`قرار ${d.no}`} />}</td>

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { ROLE_DESC, ROLE_LABELS } from "@/lib/perms";
 import { TEAMS } from "@/lib/constants";
 import { fmtTs } from "@/lib/format";
-import { createUser, resetPassword, updateUser } from "@/actions/admin";
+import { createUser, deleteUser, resetPassword, setUserPassword, updateUser } from "@/actions/admin";
 import { Badge, PageHead, Table } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import type { Role } from "@prisma/client";
@@ -14,7 +14,7 @@ const ROLES = Object.keys(ROLE_LABELS) as Role[];
 
 export default async function UsersPage() {
   const me = await requirePageUser({ perm: "admin" });
-  const users = await prisma.user.findMany({ orderBy: [{ isActive: "desc" }, { name: "asc" }] });
+  const users = await prisma.user.findMany({ where: { deletedAt: null }, orderBy: [{ isActive: "desc" }, { name: "asc" }] });
   return (
     <>
       <PageHead title="المستخدمون والصلاحيات" sub="كل موظف ليه صلاحيات دوره، وتقدر تحدد له بالظبط يشوف أنهي صفحات ويعمل أنهي إجراءات من زرار «الصلاحيات». الصلاحيات تُفحص على السيرفر في كل إجراء. الموظف اللي له حساب في بوابة مرسال بنفس الإيميل يدخل من البوابة مباشرة." />
@@ -53,6 +53,30 @@ export default async function UsersPage() {
                 <div className="inline">
                   <Link className="btn secondary small" href={`/admin/users/${x.id}`}><Icon.key /> الصلاحيات{x.perms ? " · مخصصة" : ""}</Link>
                   <ActionForm action={resetPassword} className="inline" feedbackTop={false}><input type="hidden" name="id" value={x.id} /><Submit className="btn ghost small" pendingText="…">كلمة مرور مؤقتة</Submit></ActionForm>
+                  <details className="pop">
+                    <summary className="btn ghost small">تغيير كلمة المرور</summary>
+                    <div className="pop-body">
+                      <ActionForm action={setUserPassword} resetOnOk>
+                        <input type="hidden" name="id" value={x.id} />
+                        <label className="field"><span>كلمة المرور الجديدة (10 حروف على الأقل)</span><input type="password" name="password" autoComplete="new-password" dir="ltr" required minLength={10} /></label>
+                        <label className="field"><span>تأكيدها</span><input type="password" name="password2" autoComplete="new-password" dir="ltr" required minLength={10} /></label>
+                        <p className="muted">هيدخل بيها على طول من غير ما يتطلب منه يغيّرها، وبيتسجل خروجه من الأجهزة التانية.</p>
+                        <Submit className="btn primary small">حفظ كلمة المرور</Submit>
+                      </ActionForm>
+                    </div>
+                  </details>
+                  {x.id !== me.id && (
+                    <details className="pop">
+                      <summary className="btn danger small">حذف</summary>
+                      <div className="pop-body">
+                        <ActionForm action={deleteUser}>
+                          <input type="hidden" name="id" value={x.id} />
+                          <p>حذف <b>{x.name}</b>؟ مش هيقدر يدخل تاني ومش هيظهر في القوائم. العمليات اللي عملها قبل كده بتفضل باسمه، ومهامه المفتوحة بتبقى «غير مسندة».</p>
+                          <Submit className="btn danger small">تأكيد الحذف</Submit>
+                        </ActionForm>
+                      </div>
+                    </details>
+                  )}
                 </div>
               </td>
             </tr>

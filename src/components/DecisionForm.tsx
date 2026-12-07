@@ -9,7 +9,7 @@ const DEC_STATUSES: [string, string][] = [["active", "مستمرة"], ["stopped"
 
 type Svc = { id: string; name: string; kind: string; cycle: string };
 type Running = { serviceId: string; start: string; end: string; no: string; beneficiary: string };
-type Line = { svc: string; amount: string; months: number; start: string; end: string; note: string; touchedEnd: boolean; beneficiary: string };
+type Line = { svc: string; amount: string; months: number; start: string; end: string; note: string; touchedEnd: boolean; beneficiary: string; status: string };
 
 const MN = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
 const toIdx = (m: string) => { const [y, mo] = m.split("-").map(Number); return y * 12 + mo - 1; };
@@ -27,9 +27,8 @@ export function DecisionForm({ services, cases, init, canOverride }: {
   const today = new Date().toISOString().slice(0, 10);
   const [code, setCode] = useState(init.code ?? "");
   const [issue, setIssue] = useState(today);
-  const [status, setStatus] = useState("active");
   const base = init.startAfter ? add(init.startAfter, 1) : suggest(today);
-  const mk = (svc: string, amount: string, months: number, start = base, beneficiary = ""): Line => ({ svc, amount, months, start, end: add(start, months - 1), note: "", touchedEnd: false, beneficiary });
+  const mk = (svc: string, amount: string, months: number, start = base, beneficiary = ""): Line => ({ svc, amount, months, start, end: add(start, Math.max(1, months) - 1), note: "", touchedEnd: false, beneficiary, status: "active" });
   const [lines, setLines] = useState<Line[]>(init.lines?.length ? init.lines.map((l) => mk(l.svc, l.amount, l.months, base, l.beneficiary ?? "")) : [mk(services[0]?.id ?? "", "", 6)]);
   const found = cases.find((c) => c.code === code.trim());
   const info = useCaseInfo(found?.code);
@@ -38,11 +37,11 @@ export function DecisionForm({ services, cases, init, canOverride }: {
     const n = { ...l, ...p };
     const s = services.find((x) => x.id === n.svc);
     if (p.svc && s?.cycle === "once") { n.months = 1; n.end = n.start; }
-    if ((p.months || p.start) && !n.touchedEnd) n.end = add(n.start, Math.max(1, n.months) - 1);
+    if ((p.months !== undefined || p.start) && !n.touchedEnd) n.end = add(n.start, Math.max(1, n.months) - 1);
     return n;
   }));
   const months = useMemo(() => { const out: string[] = []; const c = suggest(today); for (let i = -24; i <= 36; i++) out.push(add(c, i)); return out; }, [today]);
-  const conflicts = lines.map((l) => found?.running.find((r) => r.serviceId === l.svc && r.beneficiary === l.beneficiary.trim() && !(l.end < r.start || l.start > r.end)));
+  const conflicts = lines.map((l) => l.status === "active" && found?.running.find((r) => r.serviceId === l.svc && r.beneficiary === l.beneficiary.trim() && !(l.end < r.start || l.start > r.end)));
   return (
     <ActionForm action={createDecision}>
       <input type="hidden" name="renewOf" value={init.renewOf ?? ""} />
@@ -55,27 +54,21 @@ export function DecisionForm({ services, cases, init, canOverride }: {
         }} /></label>
         <label className="field"><span>رقم القرار</span><input name="no" placeholder="تلقائي لو فاضي" /></label>
         <label className="field"><span>المتبرع</span><input name="donor" defaultValue={init.donor} /></label>
-        <label className="field"><span>حالة القرار</span>
-          <select name="status" value={status} onChange={(e) => setStatus(e.target.value)}>
-            {DEC_STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </label>
-        {status !== "active" && <label className="field"><span>السبب</span><input name="stopReason" placeholder="سبب الحالة (اختياري)" /></label>}
       </div>
-      {status !== "active" && <div className="alert warn">القرار هيتسجل «{DEC_STATUSES.find(([k]) => k === status)?.[1]}»: مش هيطلع له استحقاقات صرف.</div>}
       {found && <CaseInfo info={info} />}
       <datalist id="caseCodes">{cases.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
       <div className="alert">بداية الصرف المقترحة من تاريخ القرار: <b>{fmt(suggest(issue))}</b> (القرار من 19 إلى 18 يبدأ صرفه أول الشهر التالي). لا يُنشأ أي استحقاق بعد شهر النهاية.</div>
       <label className="field"><span>نص القرار (اختياري)</span><textarea name="text" defaultValue={init.text} /></label>
       <h3 className="section-title" style={{ margin: "6px 0 0" }}><span>الخدمات في القرار</span></h3>
       {lines.map((l, i) => {
-        const n = span(l.start, l.end), mis = n !== l.months, s = services.find((x) => x.id === l.svc);
+        const n = span(l.start, l.end), mis = l.months > 0 && n !== l.months, s = services.find((x) => x.id === l.svc);
         return (
           <div className="line-box stack-sm" key={i}>
             <div className="fgrid">
               <label className="field"><span>نوع الخدمة</span><select name="svc" value={l.svc} onChange={(e) => set(i, { svc: e.target.value })}>{services.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
               <label className="field"><span>{s?.kind === "financial" ? "القيمة الشهرية (جنيه)" : "القيمة / التكلفة (جنيه)"}</span><input type="number" min={0} name="amount" value={l.amount} onChange={(e) => set(i, { amount: e.target.value })} required /></label>
-              <label className="field"><span>مدة القرار (شهر)</span><input type="number" min={1} name="months" value={l.months} onChange={(e) => set(i, { months: Math.max(1, Number(e.target.value) || 1) })} /></label>
+              <label className="field"><span>مدة القرار (شهر)</span><input type="number" min={0} name="months" value={l.months} onChange={(e) => set(i, { months: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} /></label>
+              <label className="field"><span>حالة الخدمة</span><select name="lineStatus" value={l.status} onChange={(e) => set(i, { status: e.target.value })}>{DEC_STATUSES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
               <label className="field"><span>من شهر</span><select name="start" value={l.start} onChange={(e) => set(i, { start: e.target.value })}>{months.map((m) => <option key={m} value={m}>{fmt(m)}</option>)}</select></label>
               <label className="field"><span>المستفيد (لو غير صاحب الملف)</span><input name="beneficiary" list={`bens-${i}`} value={l.beneficiary} onChange={(e) => set(i, { beneficiary: e.target.value })} placeholder="مثال: اسم الطفل" /><datalist id={`bens-${i}`}>{(found?.beneficiaries ?? []).map((b) => <option key={b} value={b} />)}</datalist></label>
               <label className="field"><span>إلى شهر</span><select name="end" value={l.end} onChange={(e) => set(i, { end: e.target.value, touchedEnd: true })}>{months.map((m) => <option key={m} value={m}>{fmt(m)}</option>)}</select></label>
@@ -88,6 +81,12 @@ export function DecisionForm({ services, cases, init, canOverride }: {
         );
       })}
       <div><button type="button" className="btn secondary small" onClick={() => setLines((ls) => [...ls, mk(services[0]?.id ?? "", "", 6, suggest(issue))])}>+ إضافة خدمة</button></div>
+      {lines.some((l) => l.status !== "active") && (
+        <>
+          <div className="alert warn">الخدمات اللي حالتها غير «مستمرة» هتتسجل في القرار ومش هيطلع لها صرف.</div>
+          <label className="field"><span>سبب الحالة (للخدمات غير المستمرة)</span><input name="stopReason" placeholder="اختياري" /></label>
+        </>
+      )}
       {conflicts.some(Boolean) && (canOverride
         ? <label className="field"><span>مراجعة التعارض (مشرف): سبب اعتماد قرار متداخل</span><input name="override" placeholder="مثال: زيادة قيمة الكفالة بقرار لجنة" /></label>
         : <div className="alert warn">يوجد تعارض مع قرار ساري. أوقف القرار القديم أولاً أو اطلب مراجعة المشرف.</div>)}

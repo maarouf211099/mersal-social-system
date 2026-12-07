@@ -23,9 +23,10 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
     const name = str(f, "name");
     const issue = dateOf(str(f, "issueDate"));
     const override = str(f, "override");
-    const status = (str(f, "status") || "active") as "active" | "stopped" | "ended" | "withdrawn" | "closed";
-    if (!["active", "stopped", "ended", "withdrawn", "closed"].includes(status)) fail("اختار حالة القرار.");
     const stopReason = str(f, "stopReason");
+    const STATUSES = ["active", "stopped", "ended", "withdrawn", "closed"] as const;
+    type St = (typeof STATUSES)[number];
+    const lineSt = f.getAll("lineStatus").map((v) => String(v) as St);
     const renewOf = str(f, "renewOf");
     if (!code) fail("اكتب كود الحالة.");
     if (!issue) fail("اختار تاريخ القرار.");
@@ -43,24 +44,28 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
       const months = Math.floor(Number(monthsA[i]));
       const start = starts[i], end = ends[i];
       if (!(amount >= 0) || amounts[i] === "") fail(`الخدمة ${n}: اكتب القيمة (0 لو مش مالية).`);
-      if (!(months >= 1)) fail(`الخدمة ${n}: المدة لازم تكون شهر على الأقل.`);
+      if (!(months >= 0)) fail(`الخدمة ${n}: اكتب المدة (0 أو أكتر).`);
       if (!isMonth(start) || !isMonth(end) || end < start) fail(`الخدمة ${n}: تاريخ النهاية قبل البداية.`);
       const span = spanMonths(start, end);
       const note = (notes[i] ?? "").trim();
-      if (span !== months && !note) fail(`الخدمة ${n}: المدة المكتوبة ${months} شهر والمحسوبة من التواريخ ${span}. اكتب ملاحظة توضح السبب.`);
-      return { svc, amount, months, start, end, note, beneficiary: bens[i] ?? "" };
+      if (months > 0 && span !== months && !note) fail(`الخدمة ${n}: المدة المكتوبة ${months} شهر والمحسوبة من التواريخ ${span}. اكتب ملاحظة توضح السبب.`);
+      const st: St = STATUSES.includes(lineSt[i]) ? lineSt[i] : "active";
+      return { svc, amount, months, start, end, note, beneficiary: bens[i] ?? "", status: st };
     });
-    lines.forEach((a, i) => lines.forEach((b, j) => { if (j < i && a.svc.id === b.svc.id && a.beneficiary === b.beneficiary && !(a.end < b.start || a.start > b.end)) fail(`الخدمة ${i + 1} مكررة لنفس المستفيد في نفس القرار.`); }));
+    lines.forEach((a, i) => lines.forEach((b, j) => { if (j < i && a.status === "active" && b.status === "active" && a.svc.id === b.svc.id && a.beneficiary === b.beneficiary && !(a.end < b.start || a.start > b.end)) fail(`الخدمة ${i + 1} مكررة لنفس المستفيد في نفس القرار.`); }));
 
     // التعارض مع قرار ساري لنفس الخدمة
     const running = await prisma.decisionLine.findMany({ where: { caseCode: code, decision: { status: "active" }, serviceId: { in: lines.map((l) => l.svc.id) } }, include: { decision: true } });
     for (const [i, l] of lines.entries()) {
-      if (status !== "active") break; // القرار المسجل كغير مستمر مش بيتعارض مع حاجة
+      if (l.status !== "active") continue; // الخدمة المسجلة كغير مستمرة مش بتتعارض مع حاجة
       const hit = running.find((x) => x.serviceId === l.svc.id && x.beneficiary === l.beneficiary && !(l.end < x.startMonth || l.start > x.endMonth));
       if (hit && !(override && can(u, "decision.override"))) {
         fail(`الخدمة ${i + 1}: «${l.svc.name}»${l.beneficiary ? ` لـ${l.beneficiary}` : ""} سارية للحالة في قرار ${hit.decision.no} (${fmtMonth(hit.startMonth)} ← ${fmtMonth(hit.endMonth)}). أوقف القرار القديم أولاً أو اطلب مراجعة المشرف.`);
       }
     }
+    // القرار «مستمر» لو فيه خدمة واحدة مستمرة على الأقل، وإلا بياخد حالة خدماته (أو «متوقفة» لو مختلفة)
+    const set = new Set(lines.map((l) => l.status));
+    const status: St = set.has("active") ? "active" : set.size === 1 ? [...set][0] : "stopped";
     let no = str(f, "no");
     if (no && (await prisma.decision.findUnique({ where: { no } }))) fail(`رقم القرار ${no} مسجل من قبل.`);
     no ||= await nextDecisionNo();
@@ -73,7 +78,8 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
       const d = await tx.decision.create({
         data: { no, caseCode: code, issueDate: issue!, donor: str(f, "donor"), text: str(f, "text"), overrideNote: override, renewOfId: renewOf || null, createdById: u.id,
           status, ...(status !== "active" ? { stopReason, stoppedAt: new Date(), stoppedById: u.id } : {}),
-          lines: { create: lines.map((l) => ({ caseCode: code, serviceId: l.svc.id, amount: l.amount, months: l.months, startMonth: l.start, endMonth: l.end, mismatchNote: l.note, beneficiary: l.beneficiary })) } },
+          lines: { create: lines.map((l) => ({ caseCode: code, serviceId: l.svc.id, amount: l.amount, months: l.months, startMonth: l.start, endMonth: l.end, mismatchNote: l.note, beneficiary: l.beneficiary,
+            status: l.status, ...(l.status !== "active" ? { stoppedAt: new Date(), stoppedById: u.id, stopReason: stopReason || DEC_STATUS_LABELS[l.status] } : {}) })) } },
       });
       if (renewOf) await tx.decision.update({ where: { id: renewOf }, data: { renewalStatus: "renewed", renewalAt: new Date(), renewalById: u.id, renewalNote: `قرار التجديد ${no}` } });
       await logOp(tx, u.id, AUTO_OPS.decision, { caseCode: code, result: `${no} · ${lines.map((l) => l.svc.name).join("، ")}`, ref: d.id });
@@ -100,6 +106,7 @@ export async function stopDecisions(_p: State, f: FormData): Promise<State> {
         const d = await tx.decision.findUniqueOrThrow({ where: { id } });
         if (d.status !== "active") continue;
         await tx.decision.update({ where: { id }, data: { status, stopReason: reason, stoppedAt: new Date(), stoppedById: u.id } });
+        await tx.decisionLine.updateMany({ where: { decisionId: id, status: "active" }, data: { status } });
         // الإغلاق كمنتهي: استحقاقات الشهور اللي جوه مدة القرار (زي الشهر الأخير) تفضل وتتصرف عادي
         const lastMonth = status === "ended" ? (await tx.decisionLine.aggregate({ where: { decisionId: id }, _max: { endMonth: true } }))._max.endMonth ?? "" : "";
         const month = status === "ended" && lastMonth >= cm ? { gt: lastMonth } : { gte: cm };
@@ -166,7 +173,7 @@ export async function closeLines(_p: State, f: FormData): Promise<State> {
       for (const id of ids) {
         const l = await tx.decisionLine.findUnique({ where: { id }, include: { service: true, decision: { include: { lines: true } } } });
         if (!l || l.stoppedAt) continue;
-        await tx.decisionLine.update({ where: { id }, data: { stoppedAt: new Date(), stoppedById: u.id, stopReason: reason } });
+        await tx.decisionLine.update({ where: { id }, data: { status: "closed", stoppedAt: new Date(), stoppedById: u.id, stopReason: reason } });
         // كل اللي ما اتبعتش من الخدمة دي (المؤجل والحالي) بيتوقف، ومهامه بتتلغي
         const ents = await tx.entitlement.findMany({ where: { lineId: id, sentAt: null, legacySent: false, stoppedAt: null }, select: { id: true } });
         if (ents.length) {

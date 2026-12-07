@@ -32,6 +32,7 @@ model User {
   perms              Json? // صلاحيات مخصصة { pages: [], actions: [] } — فاضي = صلاحيات الدور
   sessionVersion     Int       @default(1)
   lastLoginAt        DateTime?
+  deletedAt          DateTime? // اتحذف: مايقدرش يدخل ومش بيظهر، واسمه بيفضل في السجل التاريخي
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 }
@@ -178,6 +179,7 @@ model DecisionLine {
   beneficiary  String        @default("") // المستفيد لو غير صاحب الملف (أسرة فيها أكثر من مستفيد)
   category     String        @default("") // تصنيف (مثلاً حفاضات: مرضية / عادية)
   note         String        @default("")
+  status       DecisionStatus @default(active) // حالة الخدمة نفسها (مستمرة / متوقفة / تمت / استبعاد / غلق)
   stoppedAt    DateTime? // غلق الخدمة لوحدها (مثلاً عدم الوصول للحالة شهرين)
   stoppedById  String?
   stopReason   String        @default("")

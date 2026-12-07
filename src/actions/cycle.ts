@@ -54,7 +54,7 @@ export async function generateMonth(_p: State, f: FormData): Promise<State> {
     if (!isMonth(m)) fail("اختار الشهر.");
     const st = await getSettings();
     const lines = await prisma.decisionLine.findMany({
-      where: { decision: { status: "active" }, stoppedAt: null, startMonth: { lte: m }, endMonth: { gte: m } },
+      where: { decision: { status: "active" }, status: "active", stoppedAt: null, startMonth: { lte: m }, endMonth: { gte: m } },
       include: { service: true, decision: true, _count: { select: { entitlements: true } } },
     });
     // الشهري والتغطية: استحقاق كل شهر · مرة واحدة: مرة بس، في أول شهر يتولد فيه جوه مدته (لو ما اتنفذتش في شهر البداية)
