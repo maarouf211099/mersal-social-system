@@ -45,14 +45,14 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
     const kindKey = extra.kind || "financial";
     const batch = extra.batch ? await prisma.paymentBatch.findUnique({ where: { id: extra.batch } }) : null;
     const svc = extra.svc ? await prisma.service.findUnique({ where: { id: extra.svc } }) : null;
-    const { list } = await cycleList({ m, kind: kindKey, svc: extra.svc, stage: extra.stage, q: extra.q, batch: extra.batch, data: extra.data });
+    const { list, prevOf } = await cycleList({ m, kind: kindKey, svc: extra.svc, stage: extra.stage, q: extra.q, batch: extra.batch, data: extra.data, res: extra.res, recv: extra.recv, resexp: extra.resexp, deferred: extra.deferred, prev: extra.prev });
     const codes = await batchCodes(list.map((e) => e.batchId));
     const total = list.reduce((a, e) => a + e.amountN, 0);
     const label = batch ? `دفعة ${batch.code}` : `${svc?.name ?? KIND_LABELS[kindKey] ?? ""} ${fmtMonth(m)}`;
     return {
       name: batch ? `دفعة-${batch.code}` : `دورة-الصرف-${svc?.name ?? KIND_LABELS[kindKey] ?? kindKey}-${m}`,
       title: `مؤسسة مرسال · الإدارة الاجتماعية — ${label} · ${list.length} حالة · الإجمالي ${total.toLocaleString("en-US")} جنيه`,
-      rows: [CYCLE_HEADS, ...list.map((e) => cycleRow(e, e.batchId ? codes.get(e.batchId) ?? "" : ""))],
+      rows: [CYCLE_HEADS, ...list.map((e) => cycleRow(e, e.batchId ? codes.get(e.batchId) ?? "" : "", prevOf.get(e.id)))],
     };
   }
   if (kind === "month") {

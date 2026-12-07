@@ -257,6 +257,9 @@ model Entitlement {
 
   stoppedAt     DateTime?
   stoppedReason String    @default("")
+  deferredAt    DateTime? // اتأجل للشهر القادم بقرار (بسبب)
+  deferredById  String?
+  deferReason   String    @default("")
 
   settledHow  SettleHow?
   settledAt   DateTime?

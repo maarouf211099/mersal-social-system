@@ -453,6 +453,11 @@ details.pop > summary::-webkit-details-marker { display: none; }
 details.pop .pop-body { position: absolute; z-index: 20; top: calc(100% + 6px); inset-inline-end: 0; width: 300px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); white-space: normal; }
 details.pop .pop-body .stack { gap: 10px; }
 
+.cycle-actions { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding: 12px 14px; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-2); }
+.cycle-actions .field { min-width: 220px; }
+.cycle-actions .field.grow { flex: 1 1 300px; }
+.cycle-actions textarea { min-height: 42px; }
+
 /* ═════════ دليل العمل (نافذة منبثقة) ═════════ */
 .guide-modal { width: min(680px, 94vw); max-height: 90dvh; padding: 0; border: 0; border-radius: 20px; background: var(--surface); color: var(--text); box-shadow: 0 30px 80px -20px rgba(4, 40, 42, .45); overflow: auto; }
 .guide-modal[open] { animation: pop .3s var(--ease) both; }

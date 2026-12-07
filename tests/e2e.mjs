@@ -161,7 +161,7 @@ await go("/audit"); ok(await p.locator("td", { hasText: "تسجيل تحويل" 
 if (SHOTS) { await go(`/?m=${month}`); await p.screenshot({ path: `${SHOTS}/dashboard.png`, fullPage: true }); await go(`/cycle?m=${next}`); await p.screenshot({ path: `${SHOTS}/cycle.png` }); }
 
 // ── الإضافات: عدم الرد لشهرين، تصحيح التحويل، المرفقات، الخدمات غير الشهرية، إعادة إرسال الكارت
-const nextEnt = await (async () => { await go(`/cycle?m=${next}`); return p.locator("a[href^='/cycle/c']").first().getAttribute("href"); })();
+const nextEnt = await (async () => { await go(`/cycle?m=${next}`); return p.locator("td.stage-cell a[href^='/cycle/c']").first().getAttribute("href"); })();
 await p.locator('input[name="ids"]').first().check();
 await submit("إرسال المحدد ضمن دفعة");
 await go(nextEnt);
@@ -215,7 +215,7 @@ await go(`/cycle?m=${month}&kind=card`);
 await p.locator('input[name="ids"]').first().check();
 await submit("تم إرسال الكارت للمحدد");
 await go(`/cycle?m=${month}&kind=card`);
-await p.locator("a[href^='/cycle/c']").first().click(); await p.waitForURL(/\/cycle\/c/); await p.waitForLoadState("networkidle");
+await p.locator("td.stage-cell a[href^='/cycle/c']").first().click(); await p.waitForURL(/\/cycle\/c/); await p.waitForLoadState("networkidle");
 await p.locator("summary", { hasText: "إعادة إرسال الكارت" }).click();
 await p.locator('details[open] input[name="reason"]').fill("الكارت لم يُشحن");
 ok((await submit("إعادة الإرسال")).includes("تمت إعادة إرسال الكارت"), "إعادة إرسال الكارت");
@@ -345,6 +345,34 @@ await go(`/data?m=${month}&view=all`);
 const inDataAfter = await p.locator("td", { hasText: "5003" }).count();
 await go(`/cycle?m=${month}`);
 ok(inDataBefore > 0 && inDataAfter === 0 && await p.locator("td", { hasText: "5003" }).count() === 0, "القرار «غلق» بيطلع من استكمال البيانات ودورة الصرف");
+
+// ── دورة الصرف: تأجيل للشهر القادم وعدم التسليم (بسبب) + فلاتر الإقامة وطريقة الاستلام
+await go("/decisions/new");
+await p.locator('input[name="code"]').fill("5004"); await p.locator('input[name="name"]').fill("حالة تأجيل");
+await p.getByLabel("تاريخ القرار").fill(prevDay5);
+await p.locator('input[name="amount"]').first().fill("650"); await p.locator('input[name="months"]').first().fill("3");
+await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5004/); await p.waitForLoadState("networkidle");
+await go(`/cycle?m=${month}`);
+await p.getByRole("button", { name: /^توليد استحقاقات/ }).click(); await p.waitForSelector(".alert.ok, .alert.bad"); await p.waitForLoadState("networkidle");
+await go(`/cycle?m=${month}&q=5004`);
+await p.locator('table input[name="ids"]').first().check();
+await p.locator(".cycle-actions select").selectOption("defer");
+await p.locator('.cycle-actions textarea[name="reason"]').fill("الحالة مسافرة الشهر ده");
+ok((await submit("تأجيل المحدد")).includes("اتأجل 1"), "تأجيل حالة للشهر القادم بسبب");
+await go(`/cycle?m=${month}&q=5004`);
+ok(await p.locator("td", { hasText: "5004" }).count() === 0, "المؤجل طلع من دفعة شهره");
+await go(`/cycle?m=${next}&q=5004`);
+ok(await p.locator("text=مؤجل من").count() > 0 && await p.locator("text=الحالة مسافرة الشهر ده").count() > 0, "المؤجل ظاهر في الشهر الجاي بالسبب");
+await p.locator('table input[name="ids"]').first().check();
+await p.locator(".cycle-actions select").selectOption("skip");
+await p.locator('.cycle-actions textarea[name="reason"]').fill("رفضت الاستلام");
+ok((await submit("تسجيل عدم التسليم")).includes("عدم تسليم"), "عدم تسليم الحالة هذا الشهر بسبب");
+await go(`/cycle?m=${next}`);
+ok(await p.locator("th", { hasText: "متابعة الشهر اللي فات" }).count() === 1 && await p.locator('form.toolbar select[name="prev"]').count() === 1, "دورة الصرف: عمود وفلتر متابعة الشهر اللي فات");
+ok(await p.locator('a[title="فتح الشهر اللي فات"]').count() > 0, "موقف الشهر اللي فات ظاهر لنفس الخدمة");
+for (const fl of ["res", "recv", "resexp"]) ok(await p.locator(`form.toolbar select[name="${fl}"]`).count() === 1, `فلتر الدورة: ${fl}`);
+await go("/cases");
+ok(await p.locator('form.filters select[name="resexp"]').count() === 1, "فلتر انتهاء الإقامة في الحالات");
 
 // ── المستخدمون: تغيير كلمة المرور مباشرة ثم الحذف
 await go("/admin/users");

@@ -2,11 +2,12 @@ import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { can } from "@/lib/perms";
 import { prisma } from "@/lib/prisma";
-import { cycleList } from "@/lib/cycle-list";
+import { cycleList, PREV_OPTIONS } from "@/lib/cycle-list";
 import { userNames } from "@/lib/users";
 import { STAGES, canSend, type Stage } from "@/lib/stage";
-import { RECV_METHODS } from "@/lib/constants";
-import { fmtMonth } from "@/lib/months";
+import { RECV_METHODS, RESIDENCY } from "@/lib/constants";
+import { matchResExp, RES_EXP_OPTIONS } from "@/lib/residency";
+import { addMonths, fmtMonth } from "@/lib/months";
 import { fmtTs, money } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { cycleBulk, generateMonth } from "@/actions/cycle";
@@ -15,15 +16,17 @@ import { Icon } from "@/components/icons";
 import { AutoSubmitSelect, MonthSelect, SelectAll } from "@/components/client";
 import { ActionForm, Submit } from "@/components/forms";
 import { Steps } from "@/components/Steps";
+import { CycleActions } from "@/components/CycleActions";
 
 const KINDS = [{ key: "financial", label: "مالي" }, { key: "card", label: "كارت" }, { key: "in_kind", label: "عيني" }, { key: "service", label: "خدمات (سكن، علاج، متابعة)" }];
 
 export default async function CyclePage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
   const sp = await searchParams;
-  const m = monthOf(sp), kind = one(sp.kind) || "financial", stage = one(sp.stage) as Stage | "", q = one(sp.q).trim(), svc = one(sp.svc), data = one(sp.data);
-  const [{ all, list: filtered }, services, batches, names] = await Promise.all([
-    cycleList({ m, kind, svc, q, data }),
+  const m = monthOf(sp), kind = one(sp.kind) || "financial", stage = one(sp.stage) as Stage | "", q = one(sp.q).trim(), svc = one(sp.svc), data = one(sp.data), res = one(sp.res), recv = one(sp.recv), resexp = one(sp.resexp), prev = one(sp.prev);
+  const deferredView = one(sp.deferred) === "1";
+  const [{ all, list: filtered, deferredOut, prevOf }, services, batches, names] = await Promise.all([
+    cycleList({ m, kind, svc, q, data, res, recv, resexp, prev, deferred: deferredView ? "1" : "" }),
     prisma.service.findMany({ where: { kind: kind as any }, orderBy: { sort: "asc" }, select: { id: true, name: true } }),
     prisma.paymentBatch.findMany({ where: { month: m, kind: kind as any }, orderBy: { createdAt: "desc" } }),
     userNames(),
@@ -36,7 +39,9 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
   const sendable = list.filter((e) => canSend(e.stage)).length;
   const transferable = list.filter((e) => e.kind === "financial" && e.sentAt && !e.transfer && !e.stoppedAt).length;
   const today = new Date().toISOString().slice(0, 10);
-  const base = { m, kind, svc: svc || undefined, data: data || undefined, q: q || undefined };
+  const base = { m, kind, svc: svc || undefined, data: data || undefined, q: q || undefined, res: res || undefined, recv: recv || undefined, resexp: resexp || undefined, prev: prev || undefined };
+  const resExpired = all.filter((e) => matchResExp(e.case.residencyExpiry, "expired")).length;
+  const resSoon = all.filter((e) => matchResExp(e.case.residencyExpiry, "soon")).length;
   const exportHref = (extra: Record<string, string | undefined>) => `/api/export/cycle${qs({ ...base, stage: stage || undefined, ...extra, format: "xlsx" })}`;
   const svcName = services.find((s) => s.id === svc)?.name;
   return (
@@ -53,6 +58,10 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
       <form className="toolbar">
         <input type="hidden" name="m" value={m} /><input type="hidden" name="kind" value={kind} />{stage && <input type="hidden" name="stage" value={stage} />}
         <label className="field" style={{ minWidth: 220 }}><span>الخدمة</span><AutoSubmitSelect name="svc" defaultValue={svc}><option value="">كل خدمات النوع</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</AutoSubmitSelect></label>
+        <label className="field"><span>متابعة الشهر اللي فات</span><AutoSubmitSelect name="prev" defaultValue={prev}><option value="">الكل</option>{PREV_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AutoSubmitSelect></label>
+        <label className="field"><span>موقف الإقامة</span><AutoSubmitSelect name="res" defaultValue={res}><option value="">الكل</option>{RESIDENCY.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجل</option></AutoSubmitSelect></label>
+        <label className="field"><span>طريقة الاستلام</span><AutoSubmitSelect name="recv" defaultValue={recv}><option value="">الكل</option>{RECV_METHODS.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجلة</option></AutoSubmitSelect></label>
+        <label className="field"><span>انتهاء الإقامة</span><AutoSubmitSelect name="resexp" defaultValue={resexp}><option value="">الكل</option>{RES_EXP_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>بيانات الاستلام</span><AutoSubmitSelect name="data" defaultValue={data}><option value="">الكل</option><option value="missing">ناقصة</option><option value="ok">مكتملة</option></AutoSubmitSelect></label>
         <label className="field grow"><span>بحث</span><input type="search" name="q" defaultValue={q} placeholder="كود، اسم، هاتف، رقم قومي" /></label>
         <button className="btn secondary auto">بحث</button>
@@ -62,6 +71,9 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
         {(Object.keys(STAGES) as Stage[]).filter((s) => counts[s]).map((s) => <Link key={s} href={`/cycle${qs({ ...base, stage: s })}`} aria-current={stage === s ? "page" : undefined}>{STAGES[s].label} <b>{counts[s]}</b></Link>)}
       </div>
       {missingN > 0 && !data && <div className="alert warn"><Icon.alert /><span>{missingN} استحقاق بيانات الاستلام بتاعته ناقصة (الهاتف، اسم المستلم، الرقم القومي، موقف الإقامة أو تاريخ انتهائها) — مش هيتبعت لحد ما يكمل. <Link className="strong" href={`/data${qs({ m })}`}>«استكمال البيانات»</Link></span></div>}
+      {(resExpired > 0 || resSoon > 0) && !resexp && <div className="alert warn"><Icon.alert /><span>الإقامة:{resExpired > 0 && <> <Link className="strong" href={`/cycle${qs({ ...base, resexp: "expired" })}`}>{resExpired} إقامتها منتهية</Link></>}{resExpired > 0 && resSoon > 0 && " ·"}{resSoon > 0 && <> <Link className="strong" href={`/cycle${qs({ ...base, resexp: "soon" })}`}>{resSoon} هتنتهي هذا الشهر أو الجاي</Link></>}</span></div>}
+      {deferredOut > 0 && !deferredView && <div className="alert warn"><Icon.clock /><span>{deferredOut} استحقاق اتأجل من {fmtMonth(m)} للشهر القادم — طالع من الدفعة وهيظهر في دفعة {fmtMonth(addMonths(m, 1))}. <Link className="strong" href={`/cycle${qs({ ...base, deferred: "1" })}`}>عرضهم</Link></span></div>}
+      {deferredView && <div className="alert warn"><Icon.clock /><span>دول اللي اتأجلوا من {fmtMonth(m)} للشهر القادم. <Link className="strong" href={`/cycle${qs(base)}`}>رجوع للدفعة</Link></span></div>}
       {deferredN > 0 && <div className="alert"><Icon.clock /><span>{deferredN} استحقاق مؤجل من شهور سابقة ما اتبعتش — ظاهر هنا بعلامة «مؤجل» وتقدر تبعته مع دفعة {fmtMonth(m)}.</span></div>}
       <ActionForm action={cycleBulk} resetOnOk>
         <input type="hidden" name="m" value={m} />
@@ -70,8 +82,8 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
             <span className="muted">{svcName ?? KINDS.find((k) => k.key === kind)?.label} · {fmtMonth(m)} · <b>{list.length}</b> استحقاق · الإجمالي <b>{money(list.reduce((s, e) => s + e.amountN, 0))}</b> جنيه</span>
             <span className="spacer" />
             {list.length > 0 && <a className="btn secondary" href={exportHref({})}><Icon.download /> تصدير Excel</a>}
-            {can(u, "send") && <Submit className="btn primary" name="op" value="send" disabled={!sendable}>{kind === "in_kind" ? "تم التسليم للمحدد" : kind === "card" ? "تم إرسال الكارت للمحدد" : kind === "service" ? "تم التنفيذ للمحدد" : "إرسال المحدد ضمن دفعة"}</Submit>}
           </div>
+          {can(u, "send") && <CycleActions sendable={sendable > 0} sendLabel={kind === "in_kind" ? "تم التسليم للمحدد" : kind === "card" ? "تم إرسال الكارت للمحدد" : kind === "service" ? "تم التنفيذ للمحدد" : "إرسال المحدد ضمن دفعة"} />}
           {kind === "financial" && can(u, "transfer") && transferable > 0 && (
             <details className="box" style={{ marginBottom: 12 }}>
               <summary>تسجيل التحويل للمحدد ({transferable} حالة مُرسلة تنتظر التحويل)</summary>
@@ -84,12 +96,12 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
               <p className="muted" style={{ marginTop: 8 }}>كل حالة تُسجَّل بقيمة استحقاقها. التحويل لا يعني الاستلام.</p>
             </details>
           )}
-          <Table wide heads={[<SelectAll key="a" name="ids" />, "الكود", "الاسم", "رقم الهاتف", "اسم المستلم", "الرقم القومي", "موقف الإقامة", "انتهاء الإقامة", "الخدمة", "التكلفة", "القرار", "بداية القرار", "نهاية القرار", "البيانات", "الموقف"]}
+          <Table wide heads={[<SelectAll key="a" name="ids" />, "الكود", "الاسم", "رقم الهاتف", "اسم المستلم", "الرقم القومي", "موقف الإقامة", "انتهاء الإقامة", "الخدمة", "التكلفة", "القرار", "بداية القرار", "نهاية القرار", "البيانات", "متابعة الشهر اللي فات", "الموقف"]}
             empty={all.length ? "لا استحقاقات بهذه الفلاتر." : `لم تُولَّد استحقاقات ${fmtMonth(m)} لهذا النوع بعد. اضغط «توليد استحقاقات ${fmtMonth(m)}».`}>
             {list.slice(0, 800).map((e) => (
               <tr key={e.id} className={e.missing.length ? "row-warn" : undefined}>
                 <td><input type="checkbox" name="ids" value={e.id} aria-label="تحديد" /></td>
-                <td className="nowrap"><Link className="strong num" href={`/cases/${encodeURIComponent(e.caseCode)}`}>{e.caseCode}</Link>{e.month !== m && <span className="cell-sub"><Badge tone="warn">مؤجل من {fmtMonth(e.month)}</Badge></span>}</td>
+                <td className="nowrap"><Link className="strong num" href={`/cases/${encodeURIComponent(e.caseCode)}`}>{e.caseCode}</Link>{e.month !== m && <span className="cell-sub"><Badge tone="warn">مؤجل من {fmtMonth(e.month)}</Badge></span>}{e.deferReason && <span className="cell-sub" title="سبب التأجيل">السبب: {e.deferReason}</span>}</td>
                 <td className="nowrap">{e.case.name}</td>
                 <td><span className="num">{e.case.phone || "—"}</span></td>
                 <td style={{ minWidth: 130 }}>{e.case.recvName || <Miss />}{e.case.recvMethod && <span className="cell-sub">{e.case.recvMethod}{e.case.recvPhone ? ` · ${e.case.recvPhone}` : ""}</span>}</td>
@@ -102,7 +114,8 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
                 <td className="nowrap">{fmtMonth(e.line.startMonth)}</td>
                 <td className="nowrap">{fmtMonth(e.line.endMonth)}</td>
                 <td style={{ minWidth: 150 }}>{e.missing.length ? <span title={e.missing.join("، ")}><Badge tone="warn">ناقصة</Badge><span className="cell-sub">{e.missing.join("، ")}</span></span> : <Badge tone="ok">مكتملة</Badge>}</td>
-                <td className="stage-cell"><Link href={`/cycle/${e.id}`}><StageBadge stage={e.stage} kind={e.kind} /></Link><Steps e={e} />{e.sentAt && <span className="cell-sub">أُرسل {fmtTs(e.sentAt)} · {names.name(e.sentById)}</span>}{e.transfer && <span className="cell-sub">{e.transfer.method} · <span className="num">{e.transfer.ref}</span></span>}</td>
+                <td className="nowrap">{(() => { const pv = prevOf.get(e.id); return pv ? <Link href={`/cycle/${pv.id}`} title="فتح الشهر اللي فات"><StageBadge stage={pv.stage} kind={pv.kind} /><span className="cell-sub">{fmtMonth(pv.month)}{pv.stoppedReason ? ` · ${pv.stoppedReason}` : ""}</span></Link> : <span className="muted">مفيش (أول شهر)</span>; })()}</td>
+                <td className="stage-cell"><Link href={`/cycle/${e.id}`}><StageBadge stage={e.stage} kind={e.kind} /></Link><Steps e={e} />{e.sentAt && <span className="cell-sub">أُرسل {fmtTs(e.sentAt)} · {names.name(e.sentById)}</span>}{e.transfer && <span className="cell-sub">{e.transfer.method} · <span className="num">{e.transfer.ref}</span></span>}{e.stoppedAt && e.stoppedReason && <span className="cell-sub">{e.stoppedReason}</span>}</td>
               </tr>
             ))}
           </Table>

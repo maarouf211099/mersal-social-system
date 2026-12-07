@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { currentMonth, fmtMonth, isMonth } from "./months";
 import { recvMissing, RECV_MISSING_WHERE } from "./recv";
+import { resExpRange } from "./residency";
 import { age, fmtDate } from "./format";
 import { DEC_STATUS_LABELS, RENEWAL_LABELS } from "./constants";
 
@@ -11,9 +12,9 @@ export const NONE = "_none";
 
 export type CaseFilter = {
   q: string; gov: string; nat: string; data: string; status: string; svc: string; donation: string;
-  start: string; end: string; res: string; recv: string; from: string; to: string;
+  start: string; end: string; res: string; recv: string; from: string; to: string; resexp: string;
 };
-export const CASE_FILTER_KEYS = ["q", "gov", "nat", "data", "status", "svc", "donation", "start", "end", "res", "recv", "from", "to"] as const;
+export const CASE_FILTER_KEYS = ["q", "gov", "nat", "data", "status", "svc", "donation", "start", "end", "res", "recv", "from", "to", "resexp"] as const;
 
 export function readCaseFilter(get: (k: string) => string): CaseFilter {
   const f = Object.fromEntries(CASE_FILTER_KEYS.map((k) => [k, (get(k) ?? "").trim()])) as CaseFilter;
@@ -50,6 +51,7 @@ export function caseWhere(f: CaseFilter) {
       f.nat ? { nationality: f.nat } : {},
       f.res ? { residencyStatus: f.res === NONE ? "" : f.res } : {},
       f.recv ? { recvMethod: f.recv === NONE ? "" : f.recv } : {},
+      resExpRange(f.resexp) ? { residencyExpiry: resExpRange(f.resexp)! } : {},
       f.data === "missing" ? RECV_MISSING_WHERE : f.data === "ok" ? { NOT: RECV_MISSING_WHERE } : {},
       hasLineFilter ? { decisions: { some: { lines: { some: lineWhere } } } } : {},
     ],

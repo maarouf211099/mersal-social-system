@@ -15,6 +15,7 @@ import { MonthSelect } from "@/components/client";
 import { StaffTable } from "@/components/StaffTable";
 import { Icon } from "@/components/icons";
 import { noReplyDecisionIds } from "@/lib/noreply";
+import { resExpRange } from "@/lib/residency";
 
 export default async function Dashboard({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
@@ -38,6 +39,14 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   if (ended) alerts.push(["bad", `${ended} قرار انتهت مدته وينتظر الإغلاق`, "/renewal?view=ended"]);
   const noReply = (await noReplyDecisionIds()).size;
   if (noReply) alerts.push(["bad", `${noReply} قرار عليه عدم رد لشهرين متتاليين`, "/renewal?view=noreply"]);
+  // الإقامة: هتنتهي هذا الشهر أو الجاي، أو منتهية والحالة لسه قرارها مستمر (عشان ماتتنساش)
+  const activeCase = { decisions: { some: { status: "active" as const } } };
+  const [resSoonN, resExpiredN] = await Promise.all([
+    prisma.case.count({ where: { ...activeCase, residencyExpiry: resExpRange("soon")! } }),
+    prisma.case.count({ where: { ...activeCase, residencyExpiry: resExpRange("expired")! } }),
+  ]);
+  if (resExpiredN) alerts.push(["bad", `${resExpiredN} حالة إقامتها منتهية وقرارها لسه مستمر`, "/cases?resexp=expired&status=active"]);
+  if (resSoonN) alerts.push(["warn", `${resSoonN} حالة إقامتها هتنتهي هذا الشهر أو الجاي`, "/cases?resexp=soon&status=active"]);
   if (pendingRef) alerts.push(["warn", `${pendingRef} استرداد لم تتم تسويته`, "/refunds?all=1&settle=pending"]);
   const sc = (...ks: Stage[]) => ks.reduce((a, k) => a + (M.stages[k] ?? 0), 0);
   const flow = [

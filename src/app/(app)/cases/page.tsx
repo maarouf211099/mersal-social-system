@@ -6,6 +6,7 @@ import { DEC_STATUS_LABELS, GOVS, NATS, RECV_METHODS, RESIDENCY } from "@/lib/co
 import { fmtMonth, monthOptions } from "@/lib/months";
 import { age, money } from "@/lib/format";
 import { recvMissing } from "@/lib/recv";
+import { RES_EXP_OPTIONS } from "@/lib/residency";
 import { caseInclude, caseWhere, lineStatus, NONE, paySummary, readCaseFilter } from "@/lib/cases-list";
 import { one, qs, type SP } from "@/lib/page";
 import { Badge, PageHead } from "@/components/ui";
@@ -22,7 +23,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
   const u = await requirePageUser();
   const sp = await searchParams;
   const f = readCaseFilter((k) => one(sp[k]));
-  const { q, gov, nat, data, status, svc, donation, start, end, res, recv, from, to } = f;
+  const { q, gov, nat, data, status, svc, donation, start, end, res, recv, from, to, resexp } = f;
   const page = Math.max(1, Number(one(sp.page)) || 1);
   const { where, lineWhere, hasLineFilter, cm } = caseWhere(f);
   const [total, rows, services] = await Promise.all([
@@ -50,6 +51,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
         <label className="field"><span>حالة القرار</span><AutoSubmitSelect name="status" defaultValue={status}><option value="">الكل</option>{Object.entries(DEC_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>الخدمة</span><AutoSubmitSelect name="svc" defaultValue={svc}><option value="">الكل</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>موقف الإقامة</span><AutoSubmitSelect name="res" defaultValue={res}><option value="">الكل</option>{RESIDENCY.map((x) => <option key={x}>{x}</option>)}<option value={NONE}>غير مسجل</option></AutoSubmitSelect></label>
+        <label className="field"><span>انتهاء الإقامة</span><AutoSubmitSelect name="resexp" defaultValue={resexp}><option value="">الكل</option>{RES_EXP_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>طريقة الاستلام</span><AutoSubmitSelect name="recv" defaultValue={recv}><option value="">الكل</option>{RECV_METHODS.map((x) => <option key={x}>{x}</option>)}<option value={NONE}>غير مسجلة</option></AutoSubmitSelect></label>
         <label className="field"><span>بيانات الاستلام</span><AutoSubmitSelect name="data" defaultValue={data}><option value="">الكل</option><option value="missing">ناقصة</option><option value="ok">مكتملة</option></AutoSubmitSelect></label>
         <label className="field"><span>المحافظة</span><AutoSubmitSelect name="gov" defaultValue={gov}><option value="">الكل</option>{GOVS.map((g) => <option key={g}>{g}</option>)}</AutoSubmitSelect></label>

@@ -373,6 +373,8 @@ export async function completeAction(_p: State, f: FormData): Promise<State> {
 export async function cycleBulk(p: State, f: FormData): Promise<State> {
   const op = str(f, "op");
   if (op === "send") return sendBatch(p, f);
+  if (op === "defer") return deferEnts(p, f);
+  if (op === "skip") return skipEnts(p, f);
   if (op === "transfer") { f.set("bulk", "1"); return recordTransfer(p, f); }
   return { error: "اختار الإجراء." };
 }
@@ -397,5 +399,42 @@ export async function resendCard(_p: State, f: FormData): Promise<State> {
       await logAudit(tx, u.id, "card_resent", e!.caseCode, { month: e!.month, reason, count: e!.resendCount + 1 });
     });
     return "تمت إعادة إرسال الكارت. المتابعة بدأت من جديد.";
+  });
+}
+
+// ───────────── تأجيل / عدم تسليم هذا الشهر ─────────────
+/** تأجيل للشهر القادم: بيطلع من دفعة شهره ويظهر في الشهر اللي بعده «مؤجل» بالسبب */
+export async function deferEnts(_p: State, f: FormData): Promise<State> {
+  return run("send", async (u) => {
+    const ids = strs(f, "ids"), reason = str(f, "reason");
+    if (!ids.length) fail("حدد حالة واحدة على الأقل.");
+    if (!reason) fail("اكتب سبب التأجيل.");
+    const ents = await prisma.entitlement.findMany({ where: { id: { in: ids }, sentAt: null, legacySent: false, stoppedAt: null } });
+    if (!ents.length) fail("مفيش في التحديد حاجة ينفع تتأجل (اللي اتبعت أو اتوقف مينفعش).");
+    await prisma.$transaction(async (tx) => {
+      await tx.entitlement.updateMany({ where: { id: { in: ents.map((e) => e.id) } }, data: { deferredAt: new Date(), deferredById: u.id, deferReason: reason } });
+      await logOp(tx, u.id, "تأجيل صرف للشهر القادم", { caseCode: ents.length === 1 ? ents[0].caseCode : null, result: `${ents.length} استحقاق`, notes: reason, count: ents.length });
+      await logAudit(tx, u.id, "ent_deferred", ents.length === 1 ? ents[0].caseCode : `${ents.length} استحقاق`, { ids: ents.map((e) => e.id), reason });
+    });
+    return `اتأجل ${ents.length} للشهر القادم وهيظهر في دفعته بعلامة «مؤجل».${ids.length > ents.length ? ` (${ids.length - ents.length} مينفعش يتأجل)` : ""}`;
+  });
+}
+
+/** عدم تسليم الحالة هذا الشهر: صرف الشهر ده بيتوقف بالسبب ومش بيترحّل */
+export async function skipEnts(_p: State, f: FormData): Promise<State> {
+  return run("send", async (u) => {
+    const ids = strs(f, "ids"), reason = str(f, "reason");
+    if (!ids.length) fail("حدد حالة واحدة على الأقل.");
+    if (!reason) fail("اكتب سبب عدم التسليم.");
+    const ents = await prisma.entitlement.findMany({ where: { id: { in: ids }, sentAt: null, legacySent: false, stoppedAt: null } });
+    if (!ents.length) fail("مفيش في التحديد حاجة ينفع تتسجل (اللي اتبعت أو اتوقف قبل كده مينفعش).");
+    const entIds = ents.map((e) => e.id);
+    await prisma.$transaction(async (tx) => {
+      await tx.entitlement.updateMany({ where: { id: { in: entIds } }, data: { stoppedAt: new Date(), stoppedReason: `لم يُسلَّم هذا الشهر: ${reason}` } });
+      await tx.task.updateMany({ where: { entitlementId: { in: entIds }, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "cancelled", result: `أُلغيت: لم يُسلَّم هذا الشهر · ${reason}` } });
+      await logOp(tx, u.id, "عدم تسليم هذا الشهر", { caseCode: ents.length === 1 ? ents[0].caseCode : null, result: `${ents.length} استحقاق`, notes: reason, count: ents.length });
+      await logAudit(tx, u.id, "ent_skipped", ents.length === 1 ? ents[0].caseCode : `${ents.length} استحقاق`, { ids: entIds, reason });
+    });
+    return `اتسجل عدم تسليم ${ents.length} هذا الشهر (مش هيترحّل).${ids.length > ents.length ? ` (${ids.length - ents.length} مينفعش)` : ""}`;
   });
 }

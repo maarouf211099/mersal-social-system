@@ -31,6 +31,8 @@ OP_TYPES.push(
   { name: "تنفيذ خدمة", team: "عام", weight: 1, scope: "case", auto: true },
   { name: "إعادة إرسال كارت", team: "ملف العيني", weight: 0.2, scope: "case", auto: true },
   { name: "تصحيح بيانات مالية", team: "ملف المالي", weight: 0.5, scope: "case", auto: true },
+  { name: "تأجيل صرف للشهر القادم", team: "عام", weight: 0.2, scope: "case", auto: true },
+  { name: "عدم تسليم هذا الشهر", team: "عام", weight: 0.2, scope: "case", auto: true },
 );
 
 let i = 0;
