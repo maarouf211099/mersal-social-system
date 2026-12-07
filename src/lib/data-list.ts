@@ -29,6 +29,9 @@ export async function dataList(m: string): Promise<DataRow[]> {
       if (a.answered) done = true; else tries++;
     }
     const t = tasks.find((x) => x.caseCode === code);
-    return { code, name: e.case.name, phone: e.case.phone, missing: e.missing, stage: "missing", ents: list, tries, lastTry, assignee: t?.assigneeId ?? null, taskId: t?.id ?? null } as DataRow;
+    // الناقص لكل خدمة (كل خدمة ليها بيانات استلامها)
+    const svcs = new Set(list.map((x) => x.serviceName));
+    const missing = svcs.size > 1 ? [...new Set(list.map((x) => `${x.serviceName}: ${x.missing.join("، ")}`))] : e.missing;
+    return { code, name: e.case.name, phone: e.case.phone, missing, stage: "missing", ents: list, tries, lastTry, assignee: t?.assigneeId ?? null, taskId: t?.id ?? null } as DataRow;
   }).sort((a, b) => a.code.localeCompare(b.code));
 }

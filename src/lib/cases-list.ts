@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { currentMonth, fmtMonth, isMonth } from "./months";
-import { recvMissing, RECV_MISSING_WHERE } from "./recv";
+import { pickRecv, recvMissing, RECV_LINE_MISSING_WHERE } from "./recv";
 import { resExpRange } from "./residency";
 import { age, fmtDate } from "./format";
 import { DEC_STATUS_LABELS, RENEWAL_LABELS } from "./constants";
@@ -40,19 +40,22 @@ export function caseWhere(f: CaseFilter) {
       ...(f.donation === "1" ? [{ decision: { needsDonation: true } }] : []),
       // تاريخ القرار (من / إلى)
       ...(f.from || f.to ? [{ decision: { issueDate: { ...(f.from ? { gte: new Date(`${f.from}T00:00:00Z`) } : {}), ...(f.to ? { lte: new Date(`${f.to}T00:00:00Z`) } : {}) } } }] : []),
+      // بيانات الاستلام على الخدمة
+      ...(f.res ? [{ residencyStatus: f.res === NONE ? "" : f.res }] : []),
+      ...(f.recv ? [{ recvMethod: f.recv === NONE ? "" : f.recv }] : []),
+      ...(resExpRange(f.resexp) ? [{ residencyExpiry: resExpRange(f.resexp)! }] : []),
     ],
   };
-  const hasLineFilter = !!(f.svc || f.status || f.donation || f.start || f.end || f.from || f.to);
+  const hasLineFilter = !!(f.svc || f.status || f.donation || f.start || f.end || f.from || f.to || f.res || f.recv || f.resexp);
+  // خدمة شغالة بياناتها ناقصة
+  const missingLine = { lines: { some: { status: "active" as const, stoppedAt: null, endMonth: { gte: cm }, decision: { status: "active" as const }, ...RECV_LINE_MISSING_WHERE } } };
   const q = f.q;
   const where: Prisma.CaseWhereInput = {
     AND: [
-      q ? { OR: [{ code: { contains: q } }, { name: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }, { recvPhone: { contains: q } }, { recvIdNo: { contains: q } }, { recvName: { contains: q, mode: "insensitive" } }, { unhcr: { contains: q } }, { decisions: { some: { no: { contains: q } } } }] } : {},
+      q ? { OR: [{ code: { contains: q } }, { name: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }, { decisions: { some: { lines: { some: { OR: [{ recvPhone: { contains: q } }, { recvIdNo: { contains: q } }, { recvName: { contains: q, mode: "insensitive" } }] } } } } }, { unhcr: { contains: q } }, { decisions: { some: { no: { contains: q } } } }] } : {},
       f.gov ? { governorate: f.gov } : {},
       f.nat ? { nationality: f.nat } : {},
-      f.res ? { residencyStatus: f.res === NONE ? "" : f.res } : {},
-      f.recv ? { recvMethod: f.recv === NONE ? "" : f.recv } : {},
-      resExpRange(f.resexp) ? { residencyExpiry: resExpRange(f.resexp)! } : {},
-      f.data === "missing" ? RECV_MISSING_WHERE : f.data === "ok" ? { NOT: RECV_MISSING_WHERE } : {},
+      f.data === "missing" ? { OR: [{ phone: "" }, { decisions: { some: missingLine } }] } : f.data === "ok" ? { NOT: { phone: "" }, decisions: { none: missingLine } } : {},
       hasLineFilter ? { decisions: { some: { lines: { some: lineWhere } } } } : {},
     ],
   };
@@ -98,28 +101,31 @@ export async function casesSheet(f: CaseFilter) {
   const { byCase, byLine } = await paySummary(cases.map((c) => c.code));
   const heads = [
     "الكود", "الاسم", "النوع", "تاريخ الميلاد", "السن", "الجنسية", "الديانة", "عدد الأفراد", "المحافظة", "المنطقة", "العنوان", "الهاتف", "هاتف بديل", "رقم المفوضية", "وصف الحالة", "ملاحظات الحالة",
-    "اسم المستلم", "الرقم القومي", "انتهاء الرقم القومي", "طريقة الاستلام", "رقم الاستلام / المحفظة", "الفرع / مكتب البريد", "موقف الإقامة", "تاريخ انتهاء الإقامة", "بيانات الاستلام", "بيانات مؤكدة",
+    "اسم المستلم (للخدمة)", "الرقم القومي", "انتهاء الرقم القومي", "طريقة الاستلام (للخدمة)", "رقم الاستلام / المحفظة", "الفرع / مكتب البريد", "موقف الإقامة (للخدمة)", "تاريخ انتهاء الإقامة", "بيانات الاستلام", "بيانات مؤكدة",
     "رقم القرار", "تاريخ القرار", "المتبرع", "نص القرار", "حالة القرار", "سبب الإيقاف", "تحتاج لتبرع", "موقف التجديد",
     "الخدمة", "المستفيد", "التصنيف", "القيمة", "المدة (شهر)", "بداية القرار", "نهاية القرار", "مُدد (شهر)", "مرات صرف الخدمة", "آخر صرف للخدمة",
     "مرات الصرف للحالة", "آخر صرف للحالة", "إجمالي المحوّل للحالة",
   ];
   const rows: (string | number)[][] = [];
   for (const c of cases) {
-    const miss = recvMissing(c);
     const pc = byCase.get(c.code);
-    const caseCols = [
-      c.code, c.name, c.gender, c.birthDate ? fmtDate(c.birthDate) : "", c.birthDate ? age(c.birthDate) ?? "" : c.age ?? "", c.nationality, c.religion, c.familySize ?? "",
-      c.governorate, c.area, c.address, c.phone, c.phone2, c.unhcr, c.description, c.notes,
-      c.recvName, c.recvIdNo, c.idExpiry, c.recvMethod, c.recvPhone, c.recvBranch, c.residencyStatus, c.residencyExpiry,
-      miss.length ? `ناقصة: ${miss.join("، ")}` : "مكتملة", c.dataConfirmed ? "نعم" : "لا",
-    ];
+    // بيانات الاستلام بتاعة كل خدمة (الصف = خدمة)
+    const caseCols = (r: ReturnType<typeof pickRecv> | null) => {
+      const miss = r ? recvMissing({ phone: c.phone, ...r }) : [];
+      return [
+        c.code, c.name, c.gender, c.birthDate ? fmtDate(c.birthDate) : "", c.birthDate ? age(c.birthDate) ?? "" : c.age ?? "", c.nationality, c.religion, c.familySize ?? "",
+        c.governorate, c.area, c.address, c.phone, c.phone2, c.unhcr, c.description, c.notes,
+        r?.recvName ?? "", r?.recvIdNo ?? "", r?.idExpiry ?? "", r?.recvMethod ?? "", r?.recvPhone ?? "", r?.recvBranch ?? "", r?.residencyStatus ?? "", r?.residencyExpiry ?? "",
+        r ? (miss.length ? `ناقصة: ${miss.join("، ")}` : "مكتملة") : "", c.dataConfirmed ? "نعم" : "لا",
+      ];
+    };
     const tail = [pc?.n ?? 0, pc?.last ? fmtMonth(pc.last) : "", pc?.tr ?? 0];
     const lines = c.decisions.flatMap((d) => d.lines.map((l) => ({ d, l })));
-    if (!lines.length) { rows.push([...caseCols, ...Array(18).fill(""), ...tail]); continue; }
+    if (!lines.length) { rows.push([...caseCols(null), ...Array(18).fill(""), ...tail]); continue; }
     for (const { d, l } of lines) {
       const pl = byLine.get(l.id);
       rows.push([
-        ...caseCols,
+        ...caseCols(pickRecv(l)),
         d.no, fmtDate(d.issueDate), d.donor, d.text, DEC_STATUS_LABELS[l.status !== "active" ? l.status : lineStatus(d.status, l.endMonth, cm)], l.stopReason || d.stopReason, d.needsDonation ? "نعم" : "", RENEWAL_LABELS[d.renewalStatus],
         l.service.name, l.beneficiary, l.category, Number(l.amount), l.months, fmtMonth(l.startMonth), fmtMonth(l.endMonth), l.extendedBy || "",
         pl?.n ?? 0, pl?.last ? fmtMonth(pl.last) : "",

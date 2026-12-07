@@ -15,7 +15,8 @@ import { correctTransfer } from "@/actions/corrections";
 import { isoDate } from "@/lib/format";
 import { CaseLink, PageHead, StageBadge } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
-import { CaseFields } from "@/components/CaseFields";
+import { CaseFields, RecvFields } from "@/components/CaseFields";
+import { recvMissing } from "@/lib/recv";
 import { Steps } from "@/components/Steps";
 import { Attachments } from "@/components/Attachments";
 
@@ -35,6 +36,11 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
     e.batchId ? prisma.paymentBatch.findUnique({ where: { id: e.batchId } }) : null,
     prisma.attachment.findMany({ where: { entitlementId: id }, orderBy: { createdAt: "desc" } }),
   ]);
+  // خدمات تانية شغالة لنفس الحالة (لو المستلم نفسه ممكن تتطبق عليها نفس البيانات)
+  const others = e.stage === "missing" ? await prisma.decisionLine.findMany({
+    where: { caseCode: e.caseCode, id: { not: e.lineId }, status: "active", stoppedAt: null, decision: { status: "active" }, endMonth: { gte: addMonths(e.month, -1) } },
+    include: { service: { select: { name: true } } }, orderBy: { startMonth: "desc" },
+  }) : [];
   const today = new Date().toISOString().slice(0, 10);
   const policyOpts = Object.entries(POLICY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>);
   const late = e.stage === "noans" && e.followResult === "no_answer";
@@ -65,7 +71,9 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
           <div><span>المحوّل</span>{money(e.transferred)}</div><div><span>المسترد</span>{money(e.refundTotal)}</div>
           <div><span>وصل للمستفيد</span>{money(e.received)}</div>
           <div><span>مسؤولية الموظف في المتابعة</span>{followRequired(e.kind, e.line.service.needsFollow) ? (e.followDone ? "مستوفاة" : "غير مستوفاة") : "لا تحتاج متابعة"}</div>
-          <div><span>طريقة الاستلام</span>{c.recvMethod || "—"} <span className="num">{c.recvPhone}</span></div>
+          <div><span>طريقة الاستلام (للخدمة دي)</span>{e.case.recvMethod || "—"} <span className="num">{e.case.recvPhone}</span></div>
+          <div><span>المستلم</span>{e.case.recvName || "—"} <span className="num">{e.case.recvIdNo}</span></div>
+          <div><span>موقف الإقامة</span>{e.case.residencyStatus || "—"}{e.case.residencyExpiry && <span className="num"> · حتى {e.case.residencyExpiry}</span>}</div>
           <div><span>الهاتف</span><span className="num">{c.phone || "—"}</span></div>
         </div>
       </div>
@@ -77,9 +85,26 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
           <ActionForm action={confirmData}>
             <input type="hidden" name="entId" value={e.id} />
             <label className="field" style={{ maxWidth: 320 }}><span>نتيجة المكالمة *</span><select name="result" required defaultValue=""><option value="">اختار</option><option value="updated">تم الرد وتحديث / استكمال البيانات</option><option value="confirmed">تم الرد وتأكيد البيانات</option><option value="no_answer">لم يرد</option></select></label>
-            <CaseFields c={c} part="receive" />
+            <h3 className="section-title"><span>هاتف الحالة</span></h3>
+            <CaseFields c={c} part="contact" />
+            <h3 className="section-title"><span>بيانات الاستلام لخدمة «{e.serviceName}»{e.line.beneficiary ? ` · ${e.line.beneficiary}` : ""}</span></h3>
+            <RecvFields v={e.line} />
+            {others.length > 0 && (
+              <fieldset className="recv-line">
+                <legend>نفس بيانات الاستلام دي لخدمات تانية للحالة؟ <span className="muted">(علّم بس لو نفس المستلم ونفس طريقة الاستلام)</span></legend>
+                {others.map((o) => {
+                  const m = recvMissing({ phone: c.phone, ...o });
+                  return (
+                    <label key={o.id} className="check" style={{ display: "flex", marginBottom: 6 }}>
+                      <input type="checkbox" name="alsoLines" value={o.id} /> {o.service.name}{o.beneficiary && ` · ${o.beneficiary}`}
+                      <span className="muted"> — حالياً: {[o.recvMethod, o.recvName, o.residencyStatus].filter(Boolean).join(" · ") || "فاضية"}{m.length ? ` (ناقص ${m.join("، ")})` : ""}</span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
             <label className="field"><span>ملاحظات المكالمة</span><textarea name="note" /></label>
-            <p className="muted">البيانات اللي تتعدل هنا تتحدث في ملف الحالة، والقيمة القديمة تتحفظ في سجل التعديلات. للمالي: الهاتف وطريقة الاستلام (ورقم المحفظة) إلزامية. لو اسم المستلم أو الرقم القومي أو موقف الإقامة لسه ناقص، الحالة هتفضل معلّمة «بيانات ناقصة» في الدفعة.</p>
+            <p className="muted">البيانات دي بتتحفظ على الخدمة دي بس (كل خدمة ليها مستلم وطريقة استلام وإقامة)، والقيمة القديمة بتتحفظ في سجل التعديلات. للمالي: الهاتف وطريقة الاستلام (ورقم المحفظة) إلزامية. لو اسم المستلم أو الرقم القومي أو موقف الإقامة لسه ناقص، الخدمة هتفضل «بيانات ناقصة».</p>
             <div><Submit>حفظ النتيجة</Submit></div>
           </ActionForm>
         </div>
@@ -103,7 +128,7 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
             <input type="hidden" name="ids" value={e.id} /><input type="hidden" name="bulk" value="0" />
             <div className="row">
               <label className="field"><span>المبلغ المحوّل *</span><input type="number" name="amount" defaultValue={e.amountN} min={1} /></label>
-              <label className="field"><span>طريقة التحويل *</span><select name="method" defaultValue={c.recvMethod}><option value="">اختار</option>{RECV_METHODS.map((x) => <option key={x}>{x}</option>)}</select></label>
+              <label className="field"><span>طريقة التحويل *</span><select name="method" defaultValue={e.case.recvMethod}><option value="">اختار</option>{RECV_METHODS.map((x) => <option key={x}>{x}</option>)}</select></label>
               <label className="field"><span>تاريخ التحويل *</span><input type="date" name="date" defaultValue={today} /></label>
               <label className="field"><span>رقم المرجع *</span><input name="ref" dir="ltr" required /></label>
             </div>

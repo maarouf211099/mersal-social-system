@@ -1,11 +1,19 @@
 /** إقامات ليها تاريخ انتهاء لازم يتسجل */
 export const RESIDENCY_WITH_EXPIRY = ["لها إقامة", "فيزا"];
 
+/** بيانات الاستلام — بتتسجل على كل خدمة لوحدها (DecisionLine)، لأن كل خدمة ممكن ليها مستلم وطريقة استلام وإقامة مختلفة */
+export const RECV_KEYS = ["recvMethod", "recvName", "recvPhone", "recvIdNo", "recvBranch", "idExpiry", "residencyStatus", "residencyExpiry"] as const;
+export type RecvKey = (typeof RECV_KEYS)[number];
+export type Recv = Record<RecvKey, string>;
+
+export const pickRecv = (x: Partial<Record<RecvKey, string | null>> | null | undefined): Recv =>
+  Object.fromEntries(RECV_KEYS.map((k) => [k, String(x?.[k] ?? "")])) as Recv;
+
 type RecvCase = { phone: string; recvName: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string };
 
 /**
  * بيانات الاستلام اللي بتتحدد في المكالمة ومطلوبة قبل الإرسال والمتابعة والاستلام:
- * رقم الهاتف، اسم المستلم، الرقم القومي، موقف الإقامة، وتاريخ انتهاء الإقامة (لو «لها إقامة» أو «فيزا»).
+ * رقم الهاتف (من الحالة)، واسم المستلم والرقم القومي وموقف الإقامة وتاريخ انتهائها (لو «لها إقامة» أو «فيزا») — من الخدمة.
  * البيانات الأولية (العنوان، المنطقة…) مش بتخلي الحالة ناقصة.
  */
 export function recvMissing(c: RecvCase): string[] {
@@ -18,10 +26,10 @@ export function recvMissing(c: RecvCase): string[] {
   return out;
 }
 
-/** شرط Prisma للحالات الناقصة (نفس القاعدة تقريباً — للفلترة في قاعدة البيانات) */
-export const RECV_MISSING_WHERE = {
+/** شرط Prisma لخدمة بيانات استلامها ناقصة (من غير الهاتف — ده على الحالة) */
+export const RECV_LINE_MISSING_WHERE = {
   OR: [
-    { phone: "" }, { recvName: "" }, { recvIdNo: "" }, { residencyStatus: "" },
+    { recvName: "" }, { recvIdNo: "" }, { residencyStatus: "" },
     { residencyStatus: { in: RESIDENCY_WITH_EXPIRY }, residencyExpiry: "" },
   ],
 };

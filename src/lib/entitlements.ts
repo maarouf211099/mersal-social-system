@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { addMonths } from "./months";
-import { recvMissing } from "./recv";
+import { pickRecv, recvMissing } from "./recv";
 import { isResolved, netReceived, stageOf, transferredAmount, type Kind, type Stage } from "./stage";
 
 export const ENT_INCLUDE = {
@@ -19,7 +19,9 @@ export type Ent = Raw & {
   unanswered: number; followDone: boolean; settled: boolean; missing: string[];
 };
 
-function enrich(e: Raw, prevResolved: boolean | null, followDays: number): Ent {
+function enrich(raw: Raw, prevResolved: boolean | null, followDays: number): Ent {
+  // بيانات الاستلام بتاعة الخدمة نفسها (مش الحالة): e.case.recv* / residency* هنا = قيم الخدمة
+  const e = { ...raw, case: { ...raw.case, ...pickRecv(raw.line) } };
   const kind = e.line.service.kind as Kind;
   const amountN = Number(e.amount);
   const refundTotal = e.refunds.reduce((s, r) => s + Number(r.amount), 0);

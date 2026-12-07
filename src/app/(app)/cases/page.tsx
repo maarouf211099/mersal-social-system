@@ -80,11 +80,24 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
         {rows.length === 0 ? <div className="empty">{total || anyFilter ? "لا نتائج بهذه الفلاتر." : "لا توجد حالات بعد. ابدأ بـ«تسجيل كود وقرار»."}</div> : (
           <div className="table-wrap wide">
             <table className="grouped">
-              <thead><tr><th aria-label="تحديد"></th><th>الحالة</th><th>البيانات الأساسية</th><th>بيانات الاستلام</th><th>الخدمة</th><th>نص القرار</th><th>القيمة</th><th>البداية</th><th>النهاية</th><th>حالة القرار</th><th>الصرف</th></tr></thead>
+              <thead><tr><th aria-label="تحديد"></th><th>الحالة</th><th>البيانات الأساسية</th><th>بيانات الاستلام (للخدمة)</th><th>الخدمة</th><th>نص القرار</th><th>القيمة</th><th>البداية</th><th>النهاية</th><th>حالة القرار</th><th>الصرف</th></tr></thead>
               {rows.map((c) => {
                 const lines = c.decisions.flatMap((d) => d.lines.map((l) => ({ d, l })));
                 const span = Math.max(1, lines.length);
-                const miss = recvMissing(c);
+                // بيانات الاستلام بتاعة كل خدمة لوحدها
+                const recvCell = (l: (typeof lines)[number]["l"] | null) => {
+                  if (!l) return <td className="info-cell muted">—</td>;
+                  const miss = recvMissing({ phone: c.phone, ...l });
+                  return (
+                    <td className="info-cell">
+                      {miss.length ? <Badge tone="warn">ناقصة</Badge> : <Badge tone="ok">مكتملة</Badge>}
+                      <div>{l.recvName || <span className="miss">المستلم ناقص</span>}</div>
+                      <div>{l.recvIdNo ? <span className="num">{l.recvIdNo}</span> : <span className="miss">الرقم القومي ناقص</span>}</div>
+                      <div>{l.recvMethod || <span className="miss">طريقة الاستلام ناقصة</span>}{l.recvPhone && <span className="num muted"> · {l.recvPhone}</span>}</div>
+                      <div>{l.residencyStatus || <span className="miss">الإقامة ناقصة</span>}{l.residencyExpiry && <span className="muted"> · حتى {l.residencyExpiry}</span>}</div>
+                    </td>
+                  );
+                };
                 const s = byCase.get(c.code);
                 const ageV = c.birthDate ? age(c.birthDate) : c.age;
                 const caseCells = (
@@ -97,14 +110,6 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
                       <div className="num">{[c.phone, c.phone2].filter(Boolean).join(" / ") || "بدون هاتف"}</div>
                       {(c.unhcr || c.familySize) && <div className="muted">{[c.unhcr && `مفوضية ${c.unhcr}`, c.familySize && `${c.familySize} أفراد`].filter(Boolean).join(" · ")}</div>}
                     </td>
-                    <td rowSpan={span} className="info-cell">
-                      {miss.length ? <Badge tone="warn">ناقصة</Badge> : <Badge tone="ok">مكتملة</Badge>}
-                      <div>{c.recvName || <span className="miss">المستلم ناقص</span>}</div>
-                      <div>{c.recvIdNo ? <span className="num">{c.recvIdNo}</span> : <span className="miss">الرقم القومي ناقص</span>}</div>
-                      <div>{c.recvMethod || <span className="miss">طريقة الاستلام ناقصة</span>}</div>
-                      {c.recvPhone && <div className="num muted">{c.recvPhone}</div>}
-                      <div>{c.residencyStatus || <span className="miss">الإقامة ناقصة</span>}{c.residencyExpiry && <span className="muted"> · حتى {c.residencyExpiry}</span>}</div>
-                    </td>
                   </>
                 );
                 const tailCells = (
@@ -113,13 +118,14 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
                 return (
                   <tbody key={c.code}>
                     {lines.length === 0 ? (
-                      <tr><td />{caseCells}<td colSpan={6} className="muted">لا توجد قرارات{hasLineFilter ? " بهذه الفلاتر" : ""}</td>{tailCells}</tr>
+                      <tr><td />{caseCells}{recvCell(null)}<td colSpan={6} className="muted">لا توجد قرارات{hasLineFilter ? " بهذه الفلاتر" : ""}</td>{tailCells}</tr>
                     ) : lines.map(({ d, l }, i) => {
                       const st = l.status !== "active" ? l.status : lineStatus(d.status, l.endMonth, cm);
                       return (
                         <tr key={l.id}>
                           <td>{lines.findIndex((x) => x.d.id === d.id) === i && d.status === "active" && can(u, "decision.stop") && <input type="checkbox" name="ids" value={d.id} aria-label={`تحديد قرار ${d.no}`} title={`قرار ${d.no}`} />}</td>
                           {i === 0 && caseCells}
+                          {recvCell(l)}
                           <td className="nowrap">{l.service.name}{l.beneficiary && <span className="cell-sub">المستفيد: {l.beneficiary}</span>}{l.category && <span className="cell-sub">{l.category}</span>}</td>
                           <td className="clip" title={d.text || undefined}><div className="clamp">{d.text || "—"}</div><span className="cell-sub"><Link href={`/decisions/${d.id}`}>قرار {d.no}</Link></span></td>
                           <td className="nowrap">{money(l.amount)} ج</td>

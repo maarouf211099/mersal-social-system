@@ -374,6 +374,25 @@ for (const fl of ["res", "recv", "resexp"]) ok(await p.locator(`form.toolbar sel
 await go("/cases");
 ok(await p.locator('form.filters select[name="resexp"]').count() === 1, "فلتر انتهاء الإقامة في الحالات");
 
+// ── بيانات الاستلام لكل خدمة لوحدها
+await go("/cases/5001");
+const blocks = p.locator(".recv-block");
+ok(await blocks.count() >= 2, "ملف الحالة: بيانات استلام لكل خدمة");
+ok((await blocks.nth(1).innerText()).includes("مستلم اختبار"), "الخدمة الجديدة خدت بيانات استلام آخر خدمة للحالة");
+await go("/cases/5001/edit");
+const fs = p.locator("fieldset.recv-line");
+ok(await fs.count() >= 2, "تعديل البيانات: خانات استلام لكل خدمة");
+const svc0 = (await fs.first().locator("legend").innerText()).split(/\n| · /)[0].trim();
+await fs.first().locator('select[name$="residencyStatus"]').selectOption("بدون إقامة");
+await fs.first().locator('select[name$="recvMethod"]').selectOption("البريد");
+await p.getByRole("button", { name: "حفظ التعديلات" }).click(); await p.waitForURL(/\/cases\/5001\?saved/); await p.waitForLoadState("networkidle");
+const texts = await p.locator(".recv-block").allInnerTexts();
+const mine = texts.find((t) => t.startsWith(svc0)), other = texts.find((t) => !t.startsWith(svc0));
+ok(!!mine && mine.includes("بدون إقامة") && mine.includes("البريد") && !!other && other.includes("مصري") && !other.includes("بدون إقامة"), "تعديل إقامة وطريقة استلام خدمة واحدة ما بيغيرش باقي الخدمات");
+ok((await p.locator(".chg").first().innerText()).includes(`(${svc0}`), "سجل التعديل باسم الخدمة");
+await go(`/cases?q=5001&res=${encodeURIComponent("بدون إقامة")}`);
+ok(await p.locator("table.grouped td", { hasText: svc0 }).count() > 0, "فلتر موقف الإقامة على مستوى الخدمة");
+
 // ── المستخدمون: تغيير كلمة المرور مباشرة ثم الحذف
 await go("/admin/users");
 const staffRow = p.locator("tr", { hasText: "staff.test@mersal-ngo.org" });

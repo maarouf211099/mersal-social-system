@@ -29,8 +29,8 @@ const DateInp = ({ name, label, v }: { name: string; label: string; v?: string |
   );
 };
 
-/** حقول بيانات الحالة — part: basic | receive | all */
-export function CaseFields({ c, part = "all", withCode }: { c?: Partial<Case>; part?: "basic" | "receive" | "all"; withCode?: boolean }) {
+/** حقول بيانات الحالة — part: basic | contact (الهواتف) | all */
+export function CaseFields({ c, part = "all", withCode }: { c?: Partial<Case>; part?: "basic" | "contact" | "all"; withCode?: boolean }) {
   return (
     <>
       {(part === "basic" || part === "all") && (
@@ -49,28 +49,38 @@ export function CaseFields({ c, part = "all", withCode }: { c?: Partial<Case>; p
             <Inp name="area" label="المنطقة" v={c?.area} />
             <Inp name="address" label="العنوان" v={c?.address} />
             <Inp name="unhcr" label="رقم المفوضية" v={c?.unhcr} ltr />
+            <Inp name="phone" label="هاتف" v={c?.phone} type="tel" ltr />
+            <Inp name="phone2" label="هاتف بديل" v={c?.phone2} type="tel" ltr />
           </div>
           <label className="field" style={{ marginTop: 12 }}><span>وصف الحالة</span><textarea name="description" defaultValue={c?.description ?? ""} /></label>
         </>
       )}
-      {(part === "receive" || part === "all") && (
-        <>
-          <h3 className="section-title"><span>بيانات الاستلام (تتحدد في المكالمة)</span></h3>
-          <div className="fgrid">
-            <Inp name="phone" label="هاتف" v={c?.phone} type="tel" ltr />
-            <Inp name="phone2" label="هاتف بديل" v={c?.phone2} type="tel" ltr />
-            <Sel name="recvMethod" label="طريقة الاستلام" list={[...new Set([...RECV_METHODS, c?.recvMethod ?? ""].filter(Boolean))]} v={c?.recvMethod} />
-            <Inp name="recvName" label="اسم المستلم" v={c?.recvName} />
-            <Inp name="recvPhone" label="رقم الاستلام / المحفظة" v={c?.recvPhone} ltr />
-            <Inp name="recvIdNo" label="الرقم القومي / إثبات الشخصية" v={c?.recvIdNo} ltr />
-            <DateInp name="idExpiry" label="انتهاء الرقم القومي" v={c?.idExpiry} />
-            <Sel name="residencyStatus" label="موقف الإقامة" list={[...new Set([...RESIDENCY, c?.residencyStatus ?? ""].filter(Boolean))]} v={c?.residencyStatus} />
-            <DateInp name="residencyExpiry" label="انتهاء الإقامة" v={c?.residencyExpiry} />
-            <Inp name="recvBranch" label="الفرع / مكتب البريد" v={c?.recvBranch} />
-          </div>
-        </>
+      {part === "contact" && (
+        <div className="fgrid">
+          <Inp name="phone" label="هاتف" v={c?.phone} type="tel" ltr />
+          <Inp name="phone2" label="هاتف بديل" v={c?.phone2} type="tel" ltr />
+        </div>
       )}
       {part === "all" && <label className="field" style={{ marginTop: 12 }}><span>ملاحظات</span><textarea name="notes" defaultValue={c?.notes ?? ""} /></label>}
     </>
+  );
+}
+
+type RecvV = { recvMethod?: string; recvName?: string; recvPhone?: string; recvIdNo?: string; recvBranch?: string; idExpiry?: string; residencyStatus?: string; residencyExpiry?: string };
+
+/** بيانات الاستلام لخدمة واحدة (prefix لما الفورم فيه أكتر من خدمة) */
+export function RecvFields({ v, prefix = "" }: { v?: RecvV; prefix?: string }) {
+  const n = (k: string) => prefix + k;
+  return (
+    <div className="fgrid">
+      <Sel name={n("recvMethod")} label="طريقة الاستلام" list={[...new Set([...RECV_METHODS, v?.recvMethod ?? ""].filter(Boolean))]} v={v?.recvMethod} />
+      <Inp name={n("recvName")} label="اسم المستلم" v={v?.recvName} />
+      <Inp name={n("recvPhone")} label="رقم الاستلام / المحفظة" v={v?.recvPhone} ltr />
+      <Inp name={n("recvIdNo")} label="الرقم القومي / إثبات الشخصية" v={v?.recvIdNo} ltr />
+      <DateInp name={n("idExpiry")} label="انتهاء الرقم القومي" v={v?.idExpiry} />
+      <Sel name={n("residencyStatus")} label="موقف الإقامة" list={[...new Set([...RESIDENCY, v?.residencyStatus ?? ""].filter(Boolean))]} v={v?.residencyStatus} />
+      <DateInp name={n("residencyExpiry")} label="انتهاء الإقامة" v={v?.residencyExpiry} />
+      <Inp name={n("recvBranch")} label="الفرع / مكتب البريد" v={v?.recvBranch} />
+    </div>
   );
 }

@@ -50,6 +50,7 @@ model Case {
   phone         String    @default("")
   phone2        String    @default("")
   unhcr         String    @default("") // رقم المفوضية
+  // بيانات الاستلام هنا قيم افتراضية قديمة بس — الفعلي على كل خدمة (DecisionLine)
   recvMethod    String    @default("") // طريقة الاستلام
   recvName      String    @default("")
   recvPhone     String    @default("") // رقم الاستلام / المحفظة
@@ -183,12 +184,22 @@ model DecisionLine {
   stoppedAt    DateTime? // غلق الخدمة لوحدها (مثلاً عدم الوصول للحالة شهرين)
   stoppedById  String?
   stopReason   String        @default("")
+  // بيانات الاستلام بتاعة الخدمة دي (كل خدمة ليها طريقة استلام ومستلم وإقامة خاصة بيها)
+  recvMethod      String @default("")
+  recvName        String @default("")
+  recvPhone       String @default("") // رقم الاستلام / المحفظة
+  recvIdNo        String @default("")
+  recvBranch      String @default("")
+  idExpiry        String @default("")
+  residencyStatus String @default("")
+  residencyExpiry String @default("")
   decision     Decision      @relation(fields: [decisionId], references: [id])
   service      Service       @relation(fields: [serviceId], references: [id])
   entitlements Entitlement[]
 
   @@index([caseCode])
   @@index([startMonth, endMonth])
+  @@index([residencyExpiry])
 }
 
 // ───────────── دورة الصرف ─────────────

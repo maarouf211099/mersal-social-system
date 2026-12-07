@@ -330,7 +330,22 @@ for code, items in by_code.items():
                 extra.append(f"المسؤول: {c36}" if re.fullmatch(r"[\u0600-\u06FF]{2,6}", c36) else c36)
             cat = s(g(r, "diaper"))
             cat = "مرضية" if cat in ("مرضيه", "مرضية") else "عادية" if cat in ("عاديه", "عادية") else ""
+            # بيانات الاستلام بتاعة الصف ده (كل خدمة ليها طريقة استلام ومستلم وإقامة)
+            r_method_raw = s(g(r, "method"))
+            r_method = RECV.get(r_method_raw.lower().replace("  ", " ").strip(), RECV.get(r_method_raw.strip(), ""))
+            r_nid, r_unhcr = ident(g(r, "nid"))
+            n_iss = len(issues)
+            r_phone = phone(g(r, "phone"), i, code) if s(g(r, "phone")) else ph
+            del issues[n_iss:]  # مشكلة الهاتف اتسجلت مرة على مستوى الكود
+            r_res_raw = s(g(r, "res"))
+            r_res = RESID.get(r_res_raw, "فوق 60 عام" if "60" in r_res_raw else r_res_raw)
+            recv = {
+                "recvMethod": r_method, "recvName": s(g(r, "recvname")), "recvPhone": r_phone if r_method == "SMS" else "",
+                "recvIdNo": r_nid or r_unhcr, "recvBranch": "", "idExpiry": ymd(as_date(g(r, "idexp"))) or s(g(r, "idexp")),
+                "residencyStatus": r_res, "residencyExpiry": ymd(as_date(g(r, "resexp"))) or s(g(r, "resexp")),
+            }
             lines.append({
+                **recv,
                 "service": svc_name, "beneficiary": "" if beneficiary == case_name else beneficiary, "amount": amt,
                 "months": written or n, "start": st, "end": en, "mismatchNote": " · ".join(note_bits), "category": cat,
                 "note": " · ".join(extra), "row": i,

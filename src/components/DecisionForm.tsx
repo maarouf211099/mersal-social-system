@@ -95,7 +95,8 @@ export function DecisionForm({ services, cases, init, canOverride }: {
   );
 }
 
-type Info = { name: string; nationality: string; governorate: string; area: string; address: string; phone: string; age: number | null; unhcr: string; recvName: string; recvIdNo: string; recvMethod: string; residencyStatus: string; residencyExpiry: string; missing: string[] };
+type RecvInfo = { service: string; beneficiary: string; recvName: string; recvIdNo: string; recvMethod: string; recvPhone: string; residencyStatus: string; residencyExpiry: string; missing: string[] };
+type Info = { name: string; nationality: string; governorate: string; area: string; address: string; phone: string; age: number | null; unhcr: string; recv: RecvInfo[] };
 
 /** البيانات الأولية بتتجاب من السيستم أول ما الكود يتكتب */
 function useCaseInfo(code?: string) {
@@ -116,19 +117,27 @@ function CaseInfo({ info }: { info: Info | null | "loading" }) {
   const v = (x: React.ReactNode) => x || <span className="muted">—</span>;
   return (
     <div className="case-info">
-      <div className="ci-head"><b>بيانات الحالة من السيستم</b><span className={`badge ${info.missing.length ? "warn" : "ok"}`}>{info.missing.length ? `بيانات الاستلام ناقصة: ${info.missing.join("، ")}` : "بيانات الاستلام مكتملة"}</span></div>
+      <div className="ci-head"><b>بيانات الحالة من السيستم</b></div>
       <div className="kv">
         <div><span>الاسم</span>{info.name}</div>
         <div><span>الجنسية</span>{v(info.nationality)}</div>
         <div><span>المحافظة / المنطقة</span>{v([info.governorate, info.area].filter(Boolean).join(" · "))}</div>
         <div><span>الهاتف</span>{v(<span className="num">{info.phone}</span>)}</div>
         <div><span>السن</span>{v(info.age)}</div>
-        <div><span>اسم المستلم</span>{v(info.recvName)}</div>
-        <div><span>الرقم القومي</span>{v(<span className="num">{info.recvIdNo}</span>)}</div>
-        <div><span>طريقة الاستلام</span>{v(info.recvMethod)}</div>
-        <div><span>موقف الإقامة</span>{v([info.residencyStatus, info.residencyExpiry && `حتى ${info.residencyExpiry}`].filter(Boolean).join(" · "))}</div>
       </div>
-      <p className="muted">بيانات الاستلام (المستلم، الرقم القومي، طريقة الاستلام، الإقامة) بتتأكد في مكالمة التأكيد قبل الصرف.</p>
+      {info.recv.length > 0 && (
+        <div className="ci-recv">
+          <b>بيانات الاستلام الحالية لكل خدمة</b>
+          {info.recv.map((r, i) => (
+            <div key={i} className="ci-recv-row">
+              <span className="strong">{r.service}{r.beneficiary && ` · ${r.beneficiary}`}</span>
+              <span>{[r.recvMethod, r.recvName, r.recvIdNo, r.residencyStatus && `${r.residencyStatus}${r.residencyExpiry ? ` حتى ${r.residencyExpiry}` : ""}`].filter(Boolean).join(" · ") || "—"}</span>
+              <span className={`badge ${r.missing.length ? "warn" : "ok"}`}>{r.missing.length ? `ناقص: ${r.missing.join("، ")}` : "مكتملة"}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="muted">كل خدمة جديدة بتاخد بيانات استلام آخر خدمة من نفس النوع للحالة (لو موجودة)، وبعدين بتتأكد أو تتعدل في مكالمة استكمال البيانات.</p>
     </div>
   );
 }

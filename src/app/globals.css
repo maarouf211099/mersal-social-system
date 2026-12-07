@@ -534,3 +534,11 @@ details.pop .pop-body .stack { gap: 10px; }
   body { background: #fff; } .card, .kpi { box-shadow: none; }
   .content > * { animation: none !important; }
 }
+
+/* بيانات الاستلام لكل خدمة */
+.recv-line { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px 14px; margin: 0 0 12px; background: var(--bg-2); }
+.recv-line legend { padding: 0 6px; font-weight: 700; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.recv-block + .recv-block { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 12px; }
+.recv-block .recv-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.case-info .ci-recv { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--brand-200); padding-top: 8px; }
+.case-info .ci-recv-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }

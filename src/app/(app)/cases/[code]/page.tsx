@@ -31,13 +31,16 @@ export default async function CaseFilePage({ params, searchParams }: { params: P
     userNames(),
     prisma.attachment.findMany({ where: { OR: [{ caseCode: code }, { entitlement: { caseCode: code } }, { operation: { caseCode: code } }] }, orderBy: { createdAt: "desc" } }),
   ]);
-  const dups = await findDuplicates(code, c);
+  const dups = await findDuplicates(code);
   const totalTr = ents.reduce((s, e) => s + e.transferred, 0), totalRef = ents.reduce((s, e) => s + e.refundTotal, 0);
   const cm = currentMonth();
   const decEnd = (d: (typeof decs)[number]) => d.lines.reduce((m, l) => (l.endMonth > m ? l.endMonth : m), "");
   const status = (d: (typeof decs)[number]) => (d.status === "active" && decEnd(d) < cm ? "ended" : d.status);
   const lines = decs.flatMap((d) => d.lines.map((l) => ({ d, l })));
-  const miss = recvMissing(c);
+  // بيانات الاستلام لكل خدمة شغالة (أو خلصت قريب)
+  const liveLines = lines.filter(({ d, l }) => d.status === "active" && l.status === "active" && !l.stoppedAt && l.endMonth >= cm).map((x) => ({ ...x, miss: recvMissing({ phone: c.phone, ...x.l }) }));
+  const recvLines = liveLines.length ? liveLines : lines.slice(0, 3).map((x) => ({ ...x, miss: recvMissing({ phone: c.phone, ...x.l }) }));
+  const miss = [...new Set(liveLines.flatMap((x) => x.miss))];
   const kv = (l: string, v: React.ReactNode) => <div><span>{l}</span>{v || "—"}</div>;
   return (
     <>
@@ -69,13 +72,20 @@ export default async function CaseFilePage({ params, searchParams }: { params: P
           {c.description && <p style={{ marginTop: 12 }}>{c.description}</p>}{c.notes && <p className="muted" style={{ marginTop: 6 }}>{c.notes}</p>}
         </div>
         <div className="card">
-          <div className="card-title"><h2>بيانات الاستلام</h2>{miss.length ? <Badge tone="warn">ناقصة</Badge> : <Badge tone="ok">مكتملة</Badge>}</div>
-          <div className="kv">
-            {kv("اسم المستلم", c.recvName || <span className="miss">ناقص</span>)}{kv("الرقم القومي", c.recvIdNo ? <><span className="num">{c.recvIdNo}</span>{c.idExpiry && <span className="cell-sub">ينتهي {c.idExpiry}</span>}</> : <span className="miss">ناقص</span>)}
-            {kv("طريقة الاستلام", c.recvMethod || <span className="miss">ناقص</span>)}{kv("رقم الاستلام / المحفظة", <span className="num">{c.recvPhone}</span>)}{kv("الفرع / مكتب البريد", c.recvBranch)}
-            {kv("موقف الإقامة", c.residencyStatus || <span className="miss">ناقص</span>)}{kv("انتهاء الإقامة", c.residencyExpiry)}
-          </div>
-          {miss.length > 0 && <p className="muted" style={{ marginTop: 12 }}>الناقص: <b>{miss.join("، ")}</b>. بيتحدد في مكالمة التأكيد أو من «تعديل البيانات».</p>}
+          <div className="card-title"><h2>بيانات الاستلام لكل خدمة</h2>{miss.length ? <Badge tone="warn">ناقصة</Badge> : <Badge tone="ok">مكتملة</Badge>}</div>
+          {recvLines.length === 0 && <p className="muted">مفيش خدمات مسجلة.</p>}
+          {recvLines.map(({ l, miss: m }) => (
+            <div key={l.id} className="recv-block">
+              <div className="recv-head"><b>{l.service.name}</b>{l.beneficiary && <span className="muted"> · {l.beneficiary}</span>} {m.length ? <Badge tone="warn">ناقص: {m.join("، ")}</Badge> : <Badge tone="ok">مكتملة</Badge>}</div>
+              <div className="kv">
+                {kv("اسم المستلم", l.recvName || <span className="miss">ناقص</span>)}{kv("الرقم القومي", l.recvIdNo ? <><span className="num">{l.recvIdNo}</span>{l.idExpiry && <span className="cell-sub">ينتهي {l.idExpiry}</span>}</> : <span className="miss">ناقص</span>)}
+                {kv("طريقة الاستلام", l.recvMethod || <span className="miss">ناقص</span>)}{kv("رقم الاستلام / المحفظة", <span className="num">{l.recvPhone}</span>)}{l.recvBranch && kv("الفرع / مكتب البريد", l.recvBranch)}
+                {kv("موقف الإقامة", l.residencyStatus || <span className="miss">ناقص</span>)}{kv("انتهاء الإقامة", l.residencyExpiry)}
+              </div>
+            </div>
+          ))}
+          {!liveLines.length && recvLines.length > 0 && <p className="muted" style={{ marginTop: 8 }}>مفيش خدمات شغالة — دي آخر الخدمات المسجلة.</p>}
+          {miss.length > 0 && <p className="muted" style={{ marginTop: 12 }}>بيتحدد في مكالمة استكمال البيانات أو من «تعديل البيانات».</p>}
         </div>
       </div>
       <div className="card">

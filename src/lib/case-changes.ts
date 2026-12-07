@@ -3,15 +3,16 @@ import type { Prisma } from "@prisma/client";
 import { str, dateOf } from "./action";
 import { CASE_FIELDS } from "./constants";
 import { isoDate } from "./format";
+import { pickRecv, RECV_KEYS, type Recv, type RecvKey } from "./recv";
 
-const TEXT_FIELDS = ["name", "gender", "nationality", "governorate", "area", "address", "religion", "description", "residencyStatus", "residencyExpiry", "idExpiry", "phone", "phone2", "unhcr", "recvMethod", "recvName", "recvPhone", "recvIdNo", "recvBranch", "notes"] as const;
+// بيانات الاستلام مش هنا: بتتسجل على كل خدمة (readRecvFields / applyLineRecv)
+const TEXT_FIELDS = ["name", "gender", "nationality", "governorate", "area", "address", "religion", "description", "phone", "phone2", "unhcr", "notes"] as const;
 
 /** يقرأ حقول الحالة من الفورم (الحقول غير الموجودة في الفورم لا تُلمس) */
 export function readCaseFields(f: FormData) {
   const out: Record<string, string | number | Date | null> = {};
   for (const k of TEXT_FIELDS) if (f.has(k)) out[k] = str(f, k);
   // تواريخ الكاليندر: لو الخانة فاضية والقيمة القديمة نص مش تاريخ (زي «لا يوجد») بتفضل زي ما هي
-  for (const k of ["idExpiry", "residencyExpiry"] as const) if (f.has(k) && !out[k] && f.has(`${k}__raw`)) out[k] = str(f, `${k}__raw`);
   if (f.has("birthDate")) out.birthDate = dateOf(str(f, "birthDate"));
   if (f.has("age")) { const n = Number(str(f, "age")); out.age = n > 0 && n < 120 ? Math.floor(n) : null; }
   if (f.has("familySize")) { const n = Number(str(f, "familySize")); out.familySize = n > 0 ? Math.floor(n) : null; }
@@ -32,3 +33,36 @@ export async function applyCaseChanges(tx: Prisma.TransactionClient, code: strin
   return diffs.length;
 }
 
+
+// ───────── بيانات الاستلام لكل خدمة ─────────
+const RECV_LABELS: Record<RecvKey, string> = Object.fromEntries(RECV_KEYS.map((k) => [k, CASE_FIELDS.find((x) => x[0] === k)?.[1] ?? k])) as Record<RecvKey, string>;
+
+/** يقرأ بيانات الاستلام من الفورم (prefix لما الفورم فيه أكتر من خدمة) — الحقول غير الموجودة لا تُلمس */
+export function readRecvFields(f: FormData, prefix = "") {
+  const out: Partial<Recv> = {};
+  for (const k of RECV_KEYS) if (f.has(prefix + k)) out[k] = str(f, prefix + k);
+  for (const k of ["idExpiry", "residencyExpiry"] as const) if (f.has(prefix + k) && !out[k] && f.has(`${prefix}${k}__raw`)) out[k] = str(f, `${prefix}${k}__raw`);
+  return out;
+}
+
+/** يحدّث بيانات استلام خدمة ويسجل القديم والجديد في سجل تعديلات الحالة (باسم الخدمة) */
+export async function applyLineRecv(tx: Prisma.TransactionClient, lineId: string, patch: Partial<Recv>, userId: string, source: string) {
+  const l = await tx.decisionLine.findUniqueOrThrow({ where: { id: lineId }, include: { service: { select: { name: true } } } });
+  const diffs = (Object.entries(patch) as [RecvKey, string][])
+    .filter(([k, v]) => String(l[k] ?? "") !== String(v ?? ""))
+    .map(([k, v]) => ({ field: k, label: `${RECV_LABELS[k]} (${l.service.name}${l.beneficiary ? ` · ${l.beneficiary}` : ""})`, old: String(l[k] ?? ""), new: String(v ?? "") }));
+  if (!diffs.length) return 0;
+  await tx.decisionLine.update({ where: { id: lineId }, data: Object.fromEntries(diffs.map((d) => [d.field, patch[d.field as RecvKey]])) });
+  await tx.caseChange.create({ data: { caseCode: l.caseCode, userId, source, diffs } });
+  return diffs.length;
+}
+
+/** بيانات استلام خدمة جديدة: من آخر خدمة بنفس النوع للحالة، وإلا آخر خدمة، وإلا بيانات الحالة القديمة */
+export async function recvDefaults(tx: Prisma.TransactionClient, caseCode: string, serviceId: string): Promise<Recv> {
+  const has = { NOT: { recvName: "", recvMethod: "", residencyStatus: "" } };
+  const same = await tx.decisionLine.findFirst({ where: { caseCode, serviceId, ...has }, orderBy: [{ endMonth: "desc" }, { id: "desc" }] });
+  if (same) return pickRecv(same);
+  const any = await tx.decisionLine.findFirst({ where: { caseCode, ...has }, orderBy: [{ endMonth: "desc" }, { id: "desc" }] });
+  if (any) return pickRecv(any);
+  return pickRecv(await tx.case.findUnique({ where: { code: caseCode } }));
+}

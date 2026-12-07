@@ -91,6 +91,11 @@ export async function importV1(data: Doc, importerId: string): Promise<string> {
       lineMap.set(l.id, r.id);
     }
 
+    // النظام القديم كان بيسجل بيانات الاستلام على الحالة: كل خدمة تاخدها كبداية
+    await tx.$executeRaw`UPDATE "DecisionLine" l SET "recvMethod" = c."recvMethod", "recvName" = c."recvName", "recvPhone" = c."recvPhone", "recvIdNo" = c."recvIdNo",
+      "recvBranch" = c."recvBranch", "idExpiry" = c."idExpiry", "residencyStatus" = c."residencyStatus", "residencyExpiry" = c."residencyExpiry"
+      FROM "Case" c WHERE c."code" = l."caseCode" AND l."recvMethod" = '' AND l."recvName" = '' AND l."residencyStatus" = '' AND l."recvIdNo" = ''`;
+
     // الاستحقاقات والتحويلات ومحاولات الاتصال
     const entMap = new Map<string, string>();
     let nEnt = 0;

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma, SettleHow } from "@prisma/client";
 import { addDays, dateOf, fail, num, run, str, strs, type State } from "@/lib/action";
 import { AUTO_OPS, POLICY_LABELS, RECV_METHODS, WALLET_METHODS } from "@/lib/constants";
-import { applyCaseChanges, readCaseFields } from "@/lib/case-changes";
+import { applyCaseChanges, applyLineRecv, readCaseFields, readRecvFields } from "@/lib/case-changes";
 import { loadEnt, loadEnts } from "@/lib/entitlements";
 import { logAudit, logOp } from "@/lib/ops";
 import { addMonths, fmtMonth, isMonth } from "@/lib/months";
@@ -12,7 +12,8 @@ import { getSettings } from "@/lib/settings";
 import { canFollow, canSend, followRequired, type Kind } from "@/lib/stage";
 import { money } from "@/lib/format";
 import { dupText, findDuplicates } from "@/lib/duplicates";
-import { recvMissing } from "@/lib/recv";
+import { pickRecv, recvMissing } from "@/lib/recv";
+import { ACTIVE_SERVICE } from "@/lib/cycle-list";
 
 type Tx = Prisma.TransactionClient;
 const due = (days: number) => addDays(new Date(), days);
@@ -73,8 +74,9 @@ export async function generateMonth(_p: State, f: FormData): Promise<State> {
     const carried = new Set((await prisma.entitlement.findMany({ where: { carriedFromId: { in: prevCarry.map((p) => p.id) } }, select: { carriedFromId: true } })).map((e) => e.carriedFromId));
 
     // فريق البيانات: الحالات اللي بيانات استلامها ناقصة (حتى لو مؤكدة قبل كده) أو محتاجة تأكيد
-    const caseRows = await prisma.case.findMany({ where: { code: { in: codes } }, select: { code: true, phone: true, recvName: true, recvIdNo: true, residencyStatus: true, residencyExpiry: true } });
-    const missingFor = new Map(caseRows.map((c) => [c.code, recvMissing(c)]));
+    // بيانات الاستلام بتاعة كل خدمة + هاتف الحالة
+    const phoneOf = new Map((await prisma.case.findMany({ where: { code: { in: codes } }, select: { code: true, phone: true } })).map((c) => [c.code, c.phone]));
+    const missingFor = new Map(todo.map((l) => [l.id, recvMissing({ phone: phoneOf.get(l.caseCode) ?? "", ...pickRecv(l) })]));
     const openDataTask = new Set((await prisma.task.findMany({ where: { kind: "confirm", caseCode: { in: codes }, status: { in: ["new", "in_progress", "stuck"] } }, select: { caseCode: true } })).map((t) => t.caseCode));
     const created = await prisma.$transaction(async (tx) => {
       const confTaskFor = new Set<string>(openDataTask as Set<string>);
@@ -88,12 +90,12 @@ export async function generateMonth(_p: State, f: FormData): Promise<State> {
             carriedAmount: extra, carriedFromId: p && extra ? p.id : null, needsConfirm, createdById: u.id },
         });
         n++;
-        const miss = missingFor.get(l.caseCode) ?? [];
+        const miss = missingFor.get(l.id) ?? [];
         if (miss.length) {
           needConf++;
           if (!confTaskFor.has(l.caseCode)) {
             confTaskFor.add(l.caseCode);
-            await tx.task.create({ data: { kind: "confirm", title: `استكمال بيانات الاستلام: ${miss.join("، ")}`, opType: AUTO_OPS.confirm, caseCode: l.caseCode, entitlementId: e.id, assigneeId: st.assign.confirm || null, dueAt: due(st.confirmDays), createdById: u.id } });
+            await tx.task.create({ data: { kind: "confirm", title: `استكمال بيانات الاستلام (${l.service.name}): ${miss.join("، ")}`, opType: AUTO_OPS.confirm, caseCode: l.caseCode, entitlementId: e.id, assigneeId: st.assign.confirm || null, dueAt: due(st.confirmDays), createdById: u.id } });
           }
         }
       }
@@ -128,31 +130,40 @@ export async function confirmData(_p: State, f: FormData): Promise<State> {
       });
       return tries + 1 >= 3 ? "3 محاولات بدون رد. لو الشهر عدّى من غير ما نوصل للحالة هتظهر في «قائمة الغلق»." : `سُجلت المحاولة ${tries + 1}.`;
     }
-    const patch = readCaseFields(f);
+    const patch = readCaseFields(f); // الهواتف (على الحالة)
+    const recvPatch = readRecvFields(f); // بيانات الاستلام (على الخدمة دي)
     const c0 = await prisma.case.findUniqueOrThrow({ where: { code: e.caseCode } });
-    const after = { ...c0, ...patch } as typeof c0;
-    const miss = recvMissing(after);
+    const recvAfter = { ...pickRecv(e.line), ...recvPatch };
+    const phone = String(patch.phone ?? c0.phone);
+    const miss = recvMissing({ phone, ...recvAfter });
     if (e.kind === "financial" && !miss.length) {
-      const method = String(after.recvMethod ?? "");
-      if (!RECV_METHODS.includes(method)) fail("طريقة الاستلام مطلوبة قبل الإرسال للصرف.");
-      if (WALLET_METHODS.includes(method) && !after.recvPhone) fail("رقم المحفظة / الاستلام مطلوب.");
+      if (!RECV_METHODS.includes(recvAfter.recvMethod)) fail("طريقة الاستلام مطلوبة قبل الإرسال للصرف.");
+      if (WALLET_METHODS.includes(recvAfter.recvMethod) && !recvAfter.recvPhone) fail("رقم المحفظة / الاستلام مطلوب.");
     }
+    // «نفس البيانات لخدمات تانية» للحالة (اختياري)
+    const alsoIds = f.getAll("alsoLines").map(String).filter((x) => x && x !== e.lineId);
+    const also = alsoIds.length ? (await prisma.decisionLine.findMany({ where: { id: { in: alsoIds }, caseCode: e.caseCode }, select: { id: true } })).map((l) => l.id) : [];
+    const lineIds = [e.lineId, ...also];
+    const src = `مكالمة استكمال / تأكيد بيانات · ${e.serviceName}`;
     await prisma.$transaction(async (tx) => {
-      await applyCaseChanges(tx, e.caseCode, patch, u.id, "مكالمة استكمال / تأكيد بيانات");
+      await applyCaseChanges(tx, e.caseCode, patch, u.id, src);
+      await applyLineRecv(tx, e.lineId, recvPatch, u.id, src);
+      for (const lid of also) await applyLineRecv(tx, lid, recvAfter, u.id, `${src} (نفس البيانات)`);
       await tx.contactAttempt.create({ data: { entitlementId: id, kind: "confirm", answered: true, result: miss.length ? `تم الرد · لسه ناقص: ${miss.join("، ")}` : result === "updated" ? "تم الرد وتحديث البيانات" : "تم الرد وتأكيد البيانات", note, userId: u.id } });
       if (!miss.length) {
         await tx.case.update({ where: { code: e.caseCode }, data: { dataConfirmed: true, confirmedAt: new Date(), confirmedById: u.id } });
-        await tx.entitlement.updateMany({ where: { caseCode: e.caseCode, needsConfirm: true, confirmedAt: null }, data: { confirmedAt: new Date(), confirmedById: u.id, confirmNote: note || "تم التأكيد" } });
-        await tx.task.updateMany({ where: { kind: "confirm", caseCode: e.caseCode, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "done", completedAt: new Date(), completedById: u.id, result: "اكتملت بيانات الاستلام" } });
-      } else {
-        await tx.task.updateMany({ where: { kind: "confirm", caseCode: e.caseCode, status: "new" }, data: { status: "in_progress", startedAt: new Date() } });
+        await tx.entitlement.updateMany({ where: { lineId: { in: lineIds }, needsConfirm: true, confirmedAt: null }, data: { confirmedAt: new Date(), confirmedById: u.id, confirmNote: note || "تم التأكيد" } });
       }
-      await logOp(tx, u.id, AUTO_OPS.confirm, { caseCode: e.caseCode, result: miss.length ? `تم الرد · ناقص ${miss.join("، ")}` : "اكتملت البيانات", notes: note, ref: id });
-      await logAudit(tx, u.id, miss.length ? "data_partial" : "data_confirmed", e.caseCode, miss.length ? { missing: miss } : undefined);
+      await tx.task.updateMany({ where: { kind: "confirm", caseCode: e.caseCode, status: "new" }, data: { status: "in_progress", startedAt: new Date() } });
+      await logOp(tx, u.id, AUTO_OPS.confirm, { caseCode: e.caseCode, result: `${e.serviceName}: ${miss.length ? `تم الرد · ناقص ${miss.join("، ")}` : "اكتملت البيانات"}${also.length ? ` (+${also.length} خدمة بنفس البيانات)` : ""}`, notes: note, ref: id });
+      await logAudit(tx, u.id, miss.length ? "data_partial" : "data_confirmed", e.caseCode, { service: e.serviceName, ...(miss.length ? { missing: miss } : {}), ...(also.length ? { sameFor: also.length } : {}) });
     });
-    if (miss.length) return `اتحفظ اللي اتكتب، لكن لسه ناقص: ${miss.join("، ")}. الحالة هتفضل في «استكمال البيانات» ومش هتتبعت لحد ما تكمل.`;
-    const c2 = await prisma.case.findUniqueOrThrow({ where: { code: e.caseCode } });
-    return `اكتملت بيانات الاستلام. الحالة جاهزة للإرسال في الدفعة.${dupText(await findDuplicates(e.caseCode, c2))}`;
+    if (miss.length) return `اتحفظ اللي اتكتب، لكن لسه ناقص (${e.serviceName}): ${miss.join("، ")}. الخدمة هتفضل في «استكمال البيانات» ومش هتتبعت لحد ما تكمل.`;
+    // خدمات تانية للحالة لسه بياناتها ناقصة؟ المهمة بتتقفل لما كله يكمل
+    const open = await loadEnts({ caseCode: e.caseCode, sentAt: null, legacySent: false, stoppedAt: null, ...ACTIVE_SERVICE }, st.followDays);
+    const left = [...new Set(open.filter((x) => x.stage === "missing").map((x) => x.serviceName))];
+    if (!left.length) await prisma.task.updateMany({ where: { kind: "confirm", caseCode: e.caseCode, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "done", completedAt: new Date(), completedById: u.id, result: "اكتملت بيانات الاستلام" } });
+    return `اكتملت بيانات الاستلام لـ«${e.serviceName}»${also.length ? ` و${also.length} خدمة تانية` : ""}. جاهزة للإرسال في الدفعة.${left.length ? ` لسه ناقص بيانات: ${left.join("، ")}.` : ""}${dupText(await findDuplicates(e.caseCode))}`;
   });
 }
 
