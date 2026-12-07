@@ -289,6 +289,24 @@ ok(await p.locator('form select[name="who"]').count() === 1, "استكمال ا�
 await go(`/follow?m=${month}&view=all`);
 ok(await p.locator("th", { hasText: "طريقة الصرف" }).count() === 1 && await p.locator('form.filters select[name="stage"] option[value="notpaid"]').count() === 1, "المتابعة: عمود طريقة الصرف وفلتر الموقف");
 
+// ── التجديد بالكود من خارج القائمة + حالة القرار + فلتر تاريخ القرار + الإيقاف الجماعي
+await go(`/renewal?m=${month}&view=soon`);
+await p.locator("details.codes-renewal summary").click();
+await p.locator('details.codes-renewal textarea[name="codes"]').fill("5001\n99999999");
+ok((await submit("إرسال الأكواد للتجديد")).includes("مش مسجلين"), "إرسال أكواد للتجديد من خارج القائمة (والكود الغلط بيتقال)");
+await go(`/renewal?m=${month}&view=soon`);
+ok(await p.locator("td", { hasText: "5001" }).count() === 0, "اللي اتبعت للتجديد بيطلع من «تنتهي خلال…»");
+await go("/decisions/new");
+ok(await p.locator('select[name="status"] option').allInnerTexts().then((x) => ["مستمرة", "متوقفة", "تمت", "استبعاد", "غلق"].every((v) => x.includes(v))), "حالة القرار في التسجيل بالخمس اختيارات");
+await go(`/cases?from=${month}-01`);
+ok(await p.locator('input[name="from"]').inputValue() === `${month}-01`, "فلتر تاريخ القرار");
+await go("/cases?q=5001");
+const nIds = await p.locator('table.grouped input[name="ids"]').count();
+ok(nIds > 0 && await p.getByRole("button", { name: "إيقاف المحدد" }).count() === 1, "تحديد القرارات وزرار «إيقاف المحدد»");
+await p.locator('table.grouped input[name="ids"]').first().check();
+await p.locator('.bulk-bar input[name="reason"]').fill("اختبار إيقاف جماعي");
+ok((await submit("إيقاف المحدد")).includes("متوقفة"), "الإيقاف الجماعي بيغيّر حالة القرار لـ«متوقفة»");
+
 // ── دليل العمل: نافذة منبثقة فيها دورة الحالة
 await go("/");
 await p.locator(".side nav a", { hasText: "دليل العمل" }).click();

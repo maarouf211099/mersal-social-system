@@ -79,8 +79,8 @@ export async function metrics(m: string, f: Filter, followDays: number) {
     activeCases: new Set(activeLines.map((l) => l.caseCode)).size,
     newDecs: decs.filter((x) => inMonth(x.issueDate)).length,
     endingDecs: decs.filter((x) => x.status === "active" && decEnd(x) === m).length,
-    stoppedDecs: decs.filter((x) => ["stopped", "withdrawn"].includes(x.status) && inMonth(x.stoppedAt)).length,
-    stoppedTotal: decs.filter((x) => ["stopped", "withdrawn"].includes(x.status)).length,
+    stoppedDecs: decs.filter((x) => ["stopped", "withdrawn", "closed"].includes(x.status) && inMonth(x.stoppedAt)).length,
+    stoppedTotal: decs.filter((x) => ["stopped", "withdrawn", "closed"].includes(x.status)).length,
     referred: decs.filter((x) => x.renewalStatus !== "none" && inMonth(x.renewalAt)).length,
   };
 }

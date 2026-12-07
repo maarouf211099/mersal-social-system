@@ -65,11 +65,11 @@ export default async function DecisionsPage({ searchParams }: { searchParams: SP
                 <td className="nowrap">
                   {can(u, "decision") && <Link className="btn secondary small" href={`/decisions/new?renew=${d.id}`}>تجديد</Link>}{" "}
                   {d.status === "active" && can(u, "decision.stop") && (
-                    <details style={{ display: "inline-block" }}><summary className="btn danger small">إيقاف / سحب</summary>
+                    <details style={{ display: "inline-block" }}><summary className="btn danger small">تغيير الحالة</summary>
                       <div className="card" style={{ position: "absolute", zIndex: 5, width: 300 }}>
                         <ActionForm action={stopDecisions}>
                           <input type="hidden" name="ids" value={d.id} />
-                          <label className="field"><span>الإجراء</span><select name="status" defaultValue="stopped"><option value="stopped">إيقاف</option><option value="withdrawn">سحب</option><option value="ended">إغلاق كمنتهي</option></select></label>
+                          <label className="field"><span>حالة القرار الجديدة</span><select name="status" defaultValue="stopped"><option value="stopped">متوقفة</option><option value="ended">تمت</option><option value="withdrawn">استبعاد</option><option value="closed">غلق</option></select></label>
                           <label className="field"><span>السبب *</span><input name="reason" required /></label>
                           <p className="muted">الاستحقاقات غير المرسلة من هذا الشهر وما بعده تتوقف. السجل التاريخي لا يُحذف.</p>
                           <Submit className="btn danger">تأكيد</Submit>

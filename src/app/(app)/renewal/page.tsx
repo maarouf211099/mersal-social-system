@@ -8,7 +8,7 @@ import { RENEWAL_LABELS } from "@/lib/constants";
 import { addMonths, currentMonth, fmtMonth, toIdx } from "@/lib/months";
 import { fmtTs, money } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
-import { endingBulk, markNotRenewed, sendForRenewal, stopDecisions } from "@/actions/decisions";
+import { endingBulk, markNotRenewed, sendCodesForRenewal, sendForRenewal, stopDecisions } from "@/actions/decisions";
 import { Badge, CaseLink, PageHead, Seg, Table } from "@/components/ui";
 import { MonthSelect, SelectAll } from "@/components/client";
 import { ActionForm, Submit } from "@/components/forms";
@@ -22,27 +22,31 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
   const st = await getSettings();
   const cm = currentMonth();
   // نحسب القوائم من آخر شهر لكل قرار (استعلام مجمّع)، ونحمّل التفاصيل للقائمة المفتوحة بس
-  const [ends, sentIds, names, noReplyIds] = await Promise.all([
+  const [ends, sentIds, names, noReplyIds, sentAny] = await Promise.all([
     prisma.decisionLine.groupBy({ by: ["decisionId"], where: { decision: { status: "active" } }, _max: { endMonth: true } }),
-    prisma.decision.findMany({ where: { status: "active", renewalStatus: "sent" }, select: { id: true } }),
+    prisma.decision.findMany({ where: { status: "active", renewalStatus: { not: "none" } }, select: { id: true, renewalStatus: true } }),
     userNames(),
     noReplyDecisionIds(), // عدم الرد لشهرين متتاليين: آخر نتيجتين متابعة لنفس الخدمة «لم يتم الرد»
+    prisma.decision.findMany({ where: { renewalStatus: "sent" }, select: { id: true } }),
   ]);
   const endOf = new Map(ends.map((g) => [g.decisionId, g._max.endMonth ?? ""]));
+  // اللي اتبعت للتجديد (أو اتجدد / ماتجددش) بيطلع من «تنتهي…» ويفضل في «أُرسلت للتجديد» بس
+  const handled = new Set(sentIds.map((d) => d.id));
+  const pending = ends.filter((g) => !handled.has(g.decisionId));
   const ids = {
-    ending: ends.filter((g) => (g._max.endMonth ?? "") === m).map((g) => g.decisionId),
-    soon: ends.filter((g) => { const e = g._max.endMonth ?? ""; return e >= m && e >= cm && e <= addMonths(m, st.renewLead); }).map((g) => g.decisionId),
-    sent: sentIds.map((d) => d.id).filter((id) => endOf.has(id)),
+    ending: pending.filter((g) => (g._max.endMonth ?? "") === m).map((g) => g.decisionId),
+    soon: pending.filter((g) => { const e = g._max.endMonth ?? ""; return e >= m && e >= cm && e <= addMonths(m, st.renewLead); }).map((g) => g.decisionId),
+    sent: sentAny.map((d) => d.id),
     ended: ends.filter((g) => (g._max.endMonth ?? "") < cm).map((g) => g.decisionId),
     noreply: [...noReplyIds].filter((id) => endOf.has(id)),
   };
   const lists = ids;
   const viewIds = (ids[view as keyof typeof ids] ?? ids.soon).slice(0, 1500);
   const list = (await prisma.decision.findMany({ where: { id: { in: viewIds } }, include: { case: true, lines: { include: { service: true } } } }))
-    .map((d) => ({ ...d, end: endOf.get(d.id) ?? "" })).sort((a, b) => a.end.localeCompare(b.end));
+    .map((d) => ({ ...d, end: endOf.get(d.id) ?? d.lines.reduce((a, l) => (l.endMonth > a ? l.endMonth : a), "") })).sort((a, b) => a.end.localeCompare(b.end));
   const hint = {
     ending: `قرارات مستمرة آخر شهر فيها ${fmtMonth(m)}. راجعها قبل قفل الشهر: أرسلها للتجديد، أو أغلقها كمنتهية (شهرها الأخير بيتصرف عادي)، أو أوقفها بسبب.`,
-    soon: `قرارات مستمرة آخر شهر فيها خلال ${st.renewLead} شهر من ${fmtMonth(m)}. أرسلها للتجديد أو إعادة البحث قبل انتهائها.`,
+    soon: `قرارات مستمرة آخر شهر فيها خلال ${st.renewLead} شهر من ${fmtMonth(m)} ولسه ما اتبعتتش للتجديد. أول ما تتبعت بتنتقل لـ«أُرسلت للتجديد».`,
     sent: "قرارات أُرسلت للتجديد ولم يُسجل لها قرار جديد بعد.",
     ended: `قرارات حالتها «مستمر» وانتهت كل خدماتها قبل ${fmtMonth(cm)}. لا يُنشأ لها أي استحقاق، وتحتاج إغلاقاً رسمياً.`,
     noreply: "قرارات مستمرة آخر شهرين متابعة فيهم انتهوا بـ«لم يتم الرد» (3 محاولات كل شهر). راجعها وأوقفها أو حوّلها لإعادة البحث.",
@@ -65,6 +69,19 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
           <Link href={`/renewal${qs({ m: cm, view: "ending" })}`} aria-current={m === cm ? "page" : undefined}>تنتهي هذا الشهر ({fmtMonth(cm)})</Link>
           <Link href={`/renewal${qs({ m: addMonths(cm, 1), view: "ending" })}`} aria-current={m === addMonths(cm, 1) ? "page" : undefined}>تنتهي الشهر القادم ({fmtMonth(addMonths(cm, 1))})</Link>
         </div>
+      )}
+      {(view === "soon" || view === "ending" || view === "sent") && can(u, "renewal") && (
+        <details className="box codes-renewal" style={{ marginBottom: 14 }}>
+          <summary>إرسال حالات للتجديد بالكود (من خارج القائمة)</summary>
+          <ActionForm action={sendCodesForRenewal} resetOnOk>
+            <div className="row" style={{ marginTop: 10 }}>
+              <label className="field" style={{ flex: "2 1 320px" }}><span>الأكواد (كود في كل سطر، أو بينهم مسافة / فاصلة)</span><textarea name="codes" rows={4} placeholder={"100094\n100147\n9458"} dir="ltr" required /></label>
+              <label className="field"><span>ملاحظة الإرسال</span><input name="note" placeholder="مثال: أُرسلت لإدارة البحث" /></label>
+              <div className="auto"><Submit className="btn primary">إرسال الأكواد للتجديد</Submit></div>
+            </div>
+            <p className="muted" style={{ marginTop: 8 }}>لكل كود بيتبعت آخر قرار مستمر له (أو آخر قرار لو مفيش مستمر)، ويظهر في «أُرسلت للتجديد». الأكواد اللي مش مسجلة في السيستم بتظهرلك في الرسالة.</p>
+          </ActionForm>
+        </details>
       )}
       <ActionForm action={view === "ending" ? endingBulk : view === "ended" || view === "noreply" ? stopDecisions : sendForRenewal} resetOnOk>
         <div className="card">

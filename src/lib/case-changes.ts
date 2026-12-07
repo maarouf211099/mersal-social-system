@@ -10,6 +10,8 @@ const TEXT_FIELDS = ["name", "gender", "nationality", "governorate", "area", "ad
 export function readCaseFields(f: FormData) {
   const out: Record<string, string | number | Date | null> = {};
   for (const k of TEXT_FIELDS) if (f.has(k)) out[k] = str(f, k);
+  // تواريخ الكاليندر: لو الخانة فاضية والقيمة القديمة نص مش تاريخ (زي «لا يوجد») بتفضل زي ما هي
+  for (const k of ["idExpiry", "residencyExpiry"] as const) if (f.has(k) && !out[k] && f.has(`${k}__raw`)) out[k] = str(f, `${k}__raw`);
   if (f.has("birthDate")) out.birthDate = dateOf(str(f, "birthDate"));
   if (f.has("age")) { const n = Number(str(f, "age")); out.age = n > 0 && n < 120 ? Math.floor(n) : null; }
   if (f.has("familySize")) { const n = Number(str(f, "familySize")); out.familySize = n > 0 ? Math.floor(n) : null; }

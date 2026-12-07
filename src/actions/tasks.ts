@@ -103,14 +103,15 @@ export async function createOperation(_p: State, f: FormData): Promise<State> {
     if (!t) fail("اختار نوع العملية.");
     const code = str(f, "caseCode"), dept = str(f, "dept"), status = (str(f, "status") || "done") as "new" | "in_progress" | "done", result = str(f, "result");
     if (t!.scope === "case" && !(code && (await prisma.case.findUnique({ where: { code } })))) fail("اكتب كود حالة مسجل لهذه العملية.");
-    if (t!.scope === "general" && !dept) fail("اكتب الجهة أو الإدارة.");
+    // العامة: الكود والجهة اختياريين (لو اتكتب كود لازم يكون مسجل)
+    if (t!.scope === "general" && code && !(await prisma.case.findUnique({ where: { code } }))) fail("كود الحالة غير مسجل.");
     if (status === "done" && !result) fail("اكتب نتيجة العملية قبل تسجيلها كمكتملة.");
     const date = dateOf(str(f, "date")) ?? new Date();
     const count = Math.max(1, Math.floor(num(f, "count") || 1));
     await prisma.$transaction(async (tx) => {
-      const op = await tx.operation.create({ data: { type: t!.name, team: t!.team, weight: t!.weight, caseCode: t!.scope === "case" ? code : null, dept: t!.scope === "general" ? dept : "", date, status, result, notes: str(f, "notes"), attachment: str(f, "attachment"), count, auto: false, userId: u.id } });
-      await storeUpload(tx, f.get("file"), { caseCode: t!.scope === "case" ? code : null, operationId: op.id }, u.id);
-      await logAudit(tx, u.id, "operation", t!.scope === "case" ? code : dept, { type: t!.name, count });
+      const op = await tx.operation.create({ data: { type: t!.name, team: t!.team, weight: t!.weight, caseCode: code || null, dept: t!.scope === "general" ? dept : "", date, status, result, notes: str(f, "notes"), attachment: str(f, "attachment"), count, auto: false, userId: u.id } });
+      await storeUpload(tx, f.get("file"), { caseCode: code || null, operationId: op.id }, u.id);
+      await logAudit(tx, u.id, "operation", code || dept || t!.name, { type: t!.name, count });
     });
     return "تم تسجيل العملية باسمك ووقت التسجيل.";
   });

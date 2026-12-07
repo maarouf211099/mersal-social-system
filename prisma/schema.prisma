@@ -121,10 +121,11 @@ model Service {
 
 // ───────────── القرارات ─────────────
 enum DecisionStatus {
-  active // مستمر
-  stopped // موقوف
-  withdrawn // مسحوب
-  ended // منتهي
+  active // مستمرة
+  stopped // متوقفة
+  withdrawn // استبعاد
+  ended // تمت
+  closed // غلق
 }
 
 enum RenewalStatus {

@@ -23,6 +23,9 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
     const name = str(f, "name");
     const issue = dateOf(str(f, "issueDate"));
     const override = str(f, "override");
+    const status = (str(f, "status") || "active") as "active" | "stopped" | "ended" | "withdrawn" | "closed";
+    if (!["active", "stopped", "ended", "withdrawn", "closed"].includes(status)) fail("اختار حالة القرار.");
+    const stopReason = str(f, "stopReason");
     const renewOf = str(f, "renewOf");
     if (!code) fail("اكتب كود الحالة.");
     if (!issue) fail("اختار تاريخ القرار.");
@@ -52,6 +55,7 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
     // التعارض مع قرار ساري لنفس الخدمة
     const running = await prisma.decisionLine.findMany({ where: { caseCode: code, decision: { status: "active" }, serviceId: { in: lines.map((l) => l.svc.id) } }, include: { decision: true } });
     for (const [i, l] of lines.entries()) {
+      if (status !== "active") break; // القرار المسجل كغير مستمر مش بيتعارض مع حاجة
       const hit = running.find((x) => x.serviceId === l.svc.id && x.beneficiary === l.beneficiary && !(l.end < x.startMonth || l.start > x.endMonth));
       if (hit && !(override && can(u, "decision.override"))) {
         fail(`الخدمة ${i + 1}: «${l.svc.name}»${l.beneficiary ? ` لـ${l.beneficiary}` : ""} سارية للحالة في قرار ${hit.decision.no} (${fmtMonth(hit.startMonth)} ← ${fmtMonth(hit.endMonth)}). أوقف القرار القديم أولاً أو اطلب مراجعة المشرف.`);
@@ -68,6 +72,7 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
       }
       const d = await tx.decision.create({
         data: { no, caseCode: code, issueDate: issue!, donor: str(f, "donor"), text: str(f, "text"), overrideNote: override, renewOfId: renewOf || null, createdById: u.id,
+          status, ...(status !== "active" ? { stopReason, stoppedAt: new Date(), stoppedById: u.id } : {}),
           lines: { create: lines.map((l) => ({ caseCode: code, serviceId: l.svc.id, amount: l.amount, months: l.months, startMonth: l.start, endMonth: l.end, mismatchNote: l.note, beneficiary: l.beneficiary })) } },
       });
       if (renewOf) await tx.decision.update({ where: { id: renewOf }, data: { renewalStatus: "renewed", renewalAt: new Date(), renewalById: u.id, renewalNote: `قرار التجديد ${no}` } });
@@ -82,12 +87,12 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
 
 /** إيقاف / سحب / إغلاق كمنتهي — يوقف الاستحقاقات غير المرسلة من الشهر الحالي وما بعده ويلغي مهامها */
 export async function stopDecisions(_p: State, f: FormData): Promise<State> {
-  const status = str(f, "status") as "stopped" | "withdrawn" | "ended";
+  const status = str(f, "status") as "stopped" | "withdrawn" | "ended" | "closed";
   return run(status === "ended" ? "close" : "decision.stop", async (u) => {
     const ids = strs(f, "ids");
     const reason = str(f, "reason");
     if (!ids.length) fail("حدد قراراً واحداً على الأقل.");
-    if (!["stopped", "withdrawn", "ended"].includes(status)) fail("اختار الإجراء.");
+    if (!["stopped", "withdrawn", "ended", "closed"].includes(status)) fail("اختار الحالة الجديدة للقرار.");
     if (!reason) fail("اكتب السبب.");
     const cm = currentMonth();
     await prisma.$transaction(async (tx) => {
@@ -170,7 +175,7 @@ export async function closeLines(_p: State, f: FormData): Promise<State> {
         }
         const others = l.decision.lines.filter((x) => x.id !== id && !x.stoppedAt);
         if (!others.length && l.decision.status === "active") {
-          await tx.decision.update({ where: { id: l.decisionId }, data: { status: "stopped", stopReason: reason, stoppedAt: new Date(), stoppedById: u.id } });
+          await tx.decision.update({ where: { id: l.decisionId }, data: { status: "closed", stopReason: reason, stoppedAt: new Date(), stoppedById: u.id } });
         }
         await logOp(tx, u.id, AUTO_OPS.closeDecision, { caseCode: l.caseCode, result: `غلق خدمة ${l.service.name} · ${l.decision.no} · ${reason}`, ref: id });
         n++;
@@ -178,5 +183,33 @@ export async function closeLines(_p: State, f: FormData): Promise<State> {
       await logAudit(tx, u.id, "lines_closed", `${n} خدمة`, { reason, ids });
     });
     return `اتقفلت ${n} خدمة. نزّل شيت «اتقفلت هذا الشهر» وابعته في الإيميل للإثبات.`;
+  });
+}
+
+/** إرسال حالات للتجديد بالكود (من خارج القائمة): لكل كود آخر قرار مستمر له، أو آخر قرار لو مفيش مستمر */
+export async function sendCodesForRenewal(_p: State, f: FormData): Promise<State> {
+  return run("renewal", async (u) => {
+    const codes = [...new Set(str(f, "codes").split(/[\s,،;]+/).map((c) => c.trim()).filter(Boolean))];
+    const note = str(f, "note");
+    if (!codes.length) fail("اكتب كود واحد على الأقل (كود في كل سطر أو بينهم مسافة).");
+    if (codes.length > 2000) fail("الحد 2000 كود في المرة.");
+    const decs = await prisma.decision.findMany({ where: { caseCode: { in: codes } }, include: { lines: { select: { endMonth: true } } }, orderBy: { issueDate: "desc" } });
+    const endOf = (d: (typeof decs)[number]) => d.lines.reduce((m, l) => (l.endMonth > m ? l.endMonth : m), "");
+    const sent: string[] = [], missing: string[] = [], already: string[] = [];
+    await prisma.$transaction(async (tx) => {
+      for (const code of codes) {
+        const mine = decs.filter((d) => d.caseCode === code);
+        if (!mine.length) { missing.push(code); continue; }
+        const active = mine.filter((d) => d.status === "active").sort((a, b) => endOf(b).localeCompare(endOf(a)));
+        const d = active[0] ?? mine[0];
+        if (d.renewalStatus === "sent") { already.push(code); continue; }
+        await tx.decision.update({ where: { id: d.id }, data: { renewalStatus: "sent", renewalAt: new Date(), renewalById: u.id, renewalNote: note || "إرسال بالكود من خارج القائمة" } });
+        await logOp(tx, u.id, AUTO_OPS.renewal, { caseCode: code, result: `إرسال للتجديد · ${d.no} (بالكود)`, notes: note, ref: d.id });
+        sent.push(code);
+      }
+      await logAudit(tx, u.id, "renewal_sent_codes", `${sent.length} كود`, { note, sent: sent.length, missing, already: already.length });
+    }, { timeout: 60_000 });
+    if (!sent.length && !already.length) fail(`ولا كود من دول مسجل في السيستم: ${missing.slice(0, 30).join("، ")}`);
+    return [`أُرسلت ${sent.length} حالة للتجديد.`, already.length ? `${already.length} كانت مرسلة قبل كده.` : "", missing.length ? `مش مسجلين في السيستم (${missing.length}): ${missing.slice(0, 30).join("، ")}${missing.length > 30 ? "…" : ""}` : ""].filter(Boolean).join(" ");
   });
 }

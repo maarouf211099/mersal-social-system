@@ -9,7 +9,9 @@ import { recvMissing } from "@/lib/recv";
 import { caseInclude, caseWhere, lineStatus, NONE, paySummary, readCaseFilter } from "@/lib/cases-list";
 import { one, qs, type SP } from "@/lib/page";
 import { Badge, PageHead } from "@/components/ui";
-import { AutoSubmitSelect } from "@/components/client";
+import { AutoSubmitSelect, SelectAll } from "@/components/client";
+import { ActionForm, Submit } from "@/components/forms";
+import { stopDecisions } from "@/actions/decisions";
 import { Icon } from "@/components/icons";
 import { CasesTabs } from "@/components/CasesTabs";
 
@@ -20,7 +22,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
   const u = await requirePageUser();
   const sp = await searchParams;
   const f = readCaseFilter((k) => one(sp[k]));
-  const { q, gov, nat, data, status, svc, donation, start, end, res, recv } = f;
+  const { q, gov, nat, data, status, svc, donation, start, end, res, recv, from, to } = f;
   const page = Math.max(1, Number(one(sp.page)) || 1);
   const { where, lineWhere, hasLineFilter, cm } = caseWhere(f);
   const [total, rows, services] = await Promise.all([
@@ -43,6 +45,8 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
         <label className="field grow"><span>بحث</span><input type="search" name="q" defaultValue={q} placeholder="كود، اسم، هاتف، رقم قومي، اسم المستلم، رقم قرار" /></label>
         <label className="field"><span>بداية القرار</span><AutoSubmitSelect name="start" defaultValue={start}><option value="">الكل</option>{months.map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>نهاية القرار</span><AutoSubmitSelect name="end" defaultValue={end}><option value="">الكل</option>{months.map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}</AutoSubmitSelect></label>
+        <label className="field"><span>تاريخ القرار من</span><input type="date" name="from" defaultValue={from} /></label>
+        <label className="field"><span>تاريخ القرار إلى</span><input type="date" name="to" defaultValue={to} /></label>
         <label className="field"><span>حالة القرار</span><AutoSubmitSelect name="status" defaultValue={status}><option value="">الكل</option>{Object.entries(DEC_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>الخدمة</span><AutoSubmitSelect name="svc" defaultValue={svc}><option value="">الكل</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>موقف الإقامة</span><AutoSubmitSelect name="res" defaultValue={res}><option value="">الكل</option>{RESIDENCY.map((x) => <option key={x}>{x}</option>)}<option value={NONE}>غير مسجل</option></AutoSubmitSelect></label>
@@ -61,11 +65,20 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
         <span className="spacer" />
         {total > 0 && <a className="btn secondary" href={`/api/export/cases${qs({ ...filt, format: "xlsx" })}`} title="كل بيانات الحالة (حتى اللي مش ظاهرة هنا) + كل قرار وخدمة + ملخص الصرف"><Icon.download /> تصدير Excel (كل البيانات)</a>}
       </div>
+      <ActionForm action={stopDecisions} resetOnOk>
       <div className="card">
+        {rows.length > 0 && can(u, "decision.stop") && (
+          <div className="toolbar bulk-bar">
+            <label className="check"><SelectAll name="ids" label="تحديد كل القرارات المستمرة في الصفحة" /> تحديد الكل</label>
+            <label className="field"><span>الحالة الجديدة</span><select name="status" defaultValue="stopped"><option value="stopped">متوقفة</option><option value="ended">تمت</option><option value="withdrawn">استبعاد</option><option value="closed">غلق</option></select></label>
+            <label className="field grow"><span>السبب *</span><input name="reason" placeholder="سبب تغيير حالة القرارات المحددة" /></label>
+            <div className="auto"><Submit className="btn danger">إيقاف المحدد</Submit></div>
+          </div>
+        )}
         {rows.length === 0 ? <div className="empty">{total || anyFilter ? "لا نتائج بهذه الفلاتر." : "لا توجد حالات بعد. ابدأ بـ«تسجيل كود وقرار»."}</div> : (
           <div className="table-wrap wide">
             <table className="grouped">
-              <thead><tr><th>الحالة</th><th>البيانات الأساسية</th><th>بيانات الاستلام</th><th>الخدمة</th><th>نص القرار</th><th>القيمة</th><th>البداية</th><th>النهاية</th><th>حالة القرار</th><th>الصرف</th></tr></thead>
+              <thead><tr><th aria-label="تحديد"></th><th>الحالة</th><th>البيانات الأساسية</th><th>بيانات الاستلام</th><th>الخدمة</th><th>نص القرار</th><th>القيمة</th><th>البداية</th><th>النهاية</th><th>حالة القرار</th><th>الصرف</th></tr></thead>
               {rows.map((c) => {
                 const lines = c.decisions.flatMap((d) => d.lines.map((l) => ({ d, l })));
                 const span = Math.max(1, lines.length);
@@ -98,11 +111,12 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
                 return (
                   <tbody key={c.code}>
                     {lines.length === 0 ? (
-                      <tr>{caseCells}<td colSpan={6} className="muted">لا توجد قرارات{hasLineFilter ? " بهذه الفلاتر" : ""}</td>{tailCells}</tr>
+                      <tr><td />{caseCells}<td colSpan={6} className="muted">لا توجد قرارات{hasLineFilter ? " بهذه الفلاتر" : ""}</td>{tailCells}</tr>
                     ) : lines.map(({ d, l }, i) => {
                       const st = l.stoppedAt ? "stopped" : lineStatus(d.status, l.endMonth, cm);
                       return (
                         <tr key={l.id}>
+                          <td>{lines.findIndex((x) => x.d.id === d.id) === i && d.status === "active" && can(u, "decision.stop") && <input type="checkbox" name="ids" value={d.id} aria-label={`تحديد قرار ${d.no}`} title={`قرار ${d.no}`} />}</td>
                           {i === 0 && caseCells}
                           <td className="nowrap">{l.service.name}{l.beneficiary && <span className="cell-sub">المستفيد: {l.beneficiary}</span>}{l.category && <span className="cell-sub">{l.category}</span>}</td>
                           <td className="clip" title={d.text || undefined}><div className="clamp">{d.text || "—"}</div><span className="cell-sub"><Link href={`/decisions/${d.id}`}>قرار {d.no}</Link></span></td>
@@ -121,6 +135,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
           </div>
         )}
       </div>
+      </ActionForm>
       {pages > 1 && (
         <div className="pager">
           <span className="muted">صفحة {page} من {pages}</span>

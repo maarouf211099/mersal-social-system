@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { createDecision } from "@/actions/decisions";
 import { ActionForm, Submit } from "./forms";
 
+// نفس اختيارات الفلتر برا
+const DEC_STATUSES: [string, string][] = [["active", "مستمرة"], ["stopped", "متوقفة"], ["ended", "تمت"], ["withdrawn", "استبعاد"], ["closed", "غلق"]];
+
 type Svc = { id: string; name: string; kind: string; cycle: string };
 type Running = { serviceId: string; start: string; end: string; no: string; beneficiary: string };
 type Line = { svc: string; amount: string; months: number; start: string; end: string; note: string; touchedEnd: boolean; beneficiary: string };
@@ -24,6 +27,7 @@ export function DecisionForm({ services, cases, init, canOverride }: {
   const today = new Date().toISOString().slice(0, 10);
   const [code, setCode] = useState(init.code ?? "");
   const [issue, setIssue] = useState(today);
+  const [status, setStatus] = useState("active");
   const base = init.startAfter ? add(init.startAfter, 1) : suggest(today);
   const mk = (svc: string, amount: string, months: number, start = base, beneficiary = ""): Line => ({ svc, amount, months, start, end: add(start, months - 1), note: "", touchedEnd: false, beneficiary });
   const [lines, setLines] = useState<Line[]>(init.lines?.length ? init.lines.map((l) => mk(l.svc, l.amount, l.months, base, l.beneficiary ?? "")) : [mk(services[0]?.id ?? "", "", 6)]);
@@ -51,7 +55,14 @@ export function DecisionForm({ services, cases, init, canOverride }: {
         }} /></label>
         <label className="field"><span>رقم القرار</span><input name="no" placeholder="تلقائي لو فاضي" /></label>
         <label className="field"><span>المتبرع</span><input name="donor" defaultValue={init.donor} /></label>
+        <label className="field"><span>حالة القرار</span>
+          <select name="status" value={status} onChange={(e) => setStatus(e.target.value)}>
+            {DEC_STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </label>
+        {status !== "active" && <label className="field"><span>السبب</span><input name="stopReason" placeholder="سبب الحالة (اختياري)" /></label>}
       </div>
+      {status !== "active" && <div className="alert warn">القرار هيتسجل «{DEC_STATUSES.find(([k]) => k === status)?.[1]}»: مش هيطلع له استحقاقات صرف.</div>}
       {found && <CaseInfo info={info} />}
       <datalist id="caseCodes">{cases.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
       <div className="alert">بداية الصرف المقترحة من تاريخ القرار: <b>{fmt(suggest(issue))}</b> (القرار من 19 إلى 18 يبدأ صرفه أول الشهر التالي). لا يُنشأ أي استحقاق بعد شهر النهاية.</div>

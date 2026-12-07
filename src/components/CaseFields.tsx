@@ -11,6 +11,24 @@ const Inp = ({ name, label, v, type = "text", ltr }: { name: string; label: stri
   <label className="field"><span>{label}</span><input type={type} name={name} defaultValue={v ?? ""} dir={ltr ? "ltr" : undefined} /></label>
 );
 
+/** تاريخ بالكاليندر: القيمة المخزنة نص (ممكن تكون قديمة زي «لا يوجد») — لو مش تاريخ بتفضل محفوظة لحد ما يتختار تاريخ */
+const toISO = (v?: string | null) => {
+  const t = (v ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  const m = t.match(/^(\d{1,2})[-/\\.](\d{1,2})[-/\\.](\d{4})$/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
+};
+const DateInp = ({ name, label, v }: { name: string; label: string; v?: string | null }) => {
+  const iso = toISO(v);
+  const raw = (v ?? "").trim();
+  return (
+    <label className="field"><span>{label}</span>
+      <input type="date" name={name} defaultValue={iso} />
+      {raw && !iso && <><input type="hidden" name={`${name}__raw`} value={raw} /><small className="muted">المسجل: «{raw}» — بيفضل زي ما هو لحد ما تختار تاريخ</small></>}
+    </label>
+  );
+};
+
 /** حقول بيانات الحالة — part: basic | receive | all */
 export function CaseFields({ c, part = "all", withCode }: { c?: Partial<Case>; part?: "basic" | "receive" | "all"; withCode?: boolean }) {
   return (
@@ -45,9 +63,9 @@ export function CaseFields({ c, part = "all", withCode }: { c?: Partial<Case>; p
             <Inp name="recvName" label="اسم المستلم" v={c?.recvName} />
             <Inp name="recvPhone" label="رقم الاستلام / المحفظة" v={c?.recvPhone} ltr />
             <Inp name="recvIdNo" label="الرقم القومي / إثبات الشخصية" v={c?.recvIdNo} ltr />
-            <Inp name="idExpiry" label="انتهاء الرقم القومي" v={c?.idExpiry} ltr />
+            <DateInp name="idExpiry" label="انتهاء الرقم القومي" v={c?.idExpiry} />
             <Sel name="residencyStatus" label="موقف الإقامة" list={[...new Set([...RESIDENCY, c?.residencyStatus ?? ""].filter(Boolean))]} v={c?.residencyStatus} />
-            <Inp name="residencyExpiry" label="انتهاء الإقامة" v={c?.residencyExpiry} ltr />
+            <DateInp name="residencyExpiry" label="انتهاء الإقامة" v={c?.residencyExpiry} />
             <Inp name="recvBranch" label="الفرع / مكتب البريد" v={c?.recvBranch} />
           </div>
         </>

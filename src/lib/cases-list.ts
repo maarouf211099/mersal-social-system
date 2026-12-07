@@ -11,14 +11,16 @@ export const NONE = "_none";
 
 export type CaseFilter = {
   q: string; gov: string; nat: string; data: string; status: string; svc: string; donation: string;
-  start: string; end: string; res: string; recv: string;
+  start: string; end: string; res: string; recv: string; from: string; to: string;
 };
-export const CASE_FILTER_KEYS = ["q", "gov", "nat", "data", "status", "svc", "donation", "start", "end", "res", "recv"] as const;
+export const CASE_FILTER_KEYS = ["q", "gov", "nat", "data", "status", "svc", "donation", "start", "end", "res", "recv", "from", "to"] as const;
 
 export function readCaseFilter(get: (k: string) => string): CaseFilter {
   const f = Object.fromEntries(CASE_FILTER_KEYS.map((k) => [k, (get(k) ?? "").trim()])) as CaseFilter;
   if (!isMonth(f.start)) f.start = "";
   if (!isMonth(f.end)) f.end = "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.from)) f.from = "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.to)) f.to = "";
   return f;
 }
 
@@ -34,9 +36,11 @@ export function caseWhere(f: CaseFilter) {
         : f.status === "ended" ? [{ OR: [{ decision: { status: "ended" as const } }, { decision: { status: "active" as const }, endMonth: { lt: cm } }] }]
         : f.status ? [{ decision: { status: f.status as any } }] : []),
       ...(f.donation === "1" ? [{ decision: { needsDonation: true } }] : []),
+      // تاريخ القرار (من / إلى)
+      ...(f.from || f.to ? [{ decision: { issueDate: { ...(f.from ? { gte: new Date(`${f.from}T00:00:00Z`) } : {}), ...(f.to ? { lte: new Date(`${f.to}T00:00:00Z`) } : {}) } } }] : []),
     ],
   };
-  const hasLineFilter = !!(f.svc || f.status || f.donation || f.start || f.end);
+  const hasLineFilter = !!(f.svc || f.status || f.donation || f.start || f.end || f.from || f.to);
   const q = f.q;
   const where: Prisma.CaseWhereInput = {
     AND: [

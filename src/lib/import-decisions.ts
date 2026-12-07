@@ -22,7 +22,7 @@ const chunk = <T,>(a: T[], n = 1000) => Array.from({ length: Math.ceil(a.length 
 
 export async function importDecisionsSheet(data: InFile, importerId: string): Promise<string> {
   if (data?.format !== "mersal-social-decisions/1") throw new ActionError("الملف ده مش ملف القرارات المنظّف (decisions-import.json).");
-  const STATUSES: DecisionStatus[] = ["active", "stopped", "withdrawn", "ended"];
+  const STATUSES: DecisionStatus[] = ["active", "stopped", "withdrawn", "ended", "closed"];
   for (const d of data.decisions) {
     if (!d.key || !d.code || !STATUSES.includes(d.status) || !d.lines?.length) throw new ActionError(`قرار غير صالح في الملف (${d.no || d.key}).`);
     for (const l of d.lines) if (!isMonth(l.start) || !isMonth(l.end) || l.end < l.start) throw new ActionError(`تواريخ غير صالحة في قرار ${d.no}.`);

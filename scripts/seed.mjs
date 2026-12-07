@@ -36,7 +36,11 @@ OP_TYPES.push(
 let i = 0;
 for (const s of SERVICES) await prisma.service.upsert({ where: { name: s.name }, create: { ...s, sort: (i += 10) }, update: {} });
 i = 0;
-for (const o of OP_TYPES) await prisma.opType.upsert({ where: { name: o.name }, create: { ...o, sort: (i += 10) }, update: {} });
+// العمليات اليدوية «عامة» ما عدا اللي فيها «تسليم»
+for (const o of OP_TYPES) {
+  const scope = o.auto ? o.scope : o.name.includes("تسليم") ? "case" : "general";
+  await prisma.opType.upsert({ where: { name: o.name }, create: { ...o, scope, sort: (i += 10) }, update: {} });
+}
 await prisma.setting.upsert({ where: { key: "main" }, create: { key: "main", value: {} }, update: {} });
 console.log(`✓ الخدمات: ${SERVICES.length} · أنواع العمليات: ${OP_TYPES.length}`);
 

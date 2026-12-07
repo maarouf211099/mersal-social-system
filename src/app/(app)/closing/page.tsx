@@ -4,6 +4,7 @@ import { can } from "@/lib/perms";
 import { userNames } from "@/lib/users";
 import { closedLines, closingCandidates } from "@/lib/closing";
 import { currentMonth, fmtMonth } from "@/lib/months";
+import { DEC_STATUS_LABELS } from "@/lib/constants";
 import { fmtTs } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { closeLines } from "@/actions/decisions";
@@ -72,7 +73,7 @@ export default async function ClosingPage({ searchParams }: { searchParams: SP }
               <tr key={l.id}>
                 <td className="nowrap"><CaseLink code={l.caseCode} name={l.decision.case.name} /></td>
                 <td>{l.service.name}{l.beneficiary && <span className="cell-sub">المستفيد: {l.beneficiary}</span>}</td>
-                <td><Link href={`/decisions/${l.decisionId}`}>{l.decision.no}</Link>{l.decision.status === "stopped" && <span className="cell-sub"><Badge tone="bad">القرار اتوقف</Badge></span>}</td>
+                <td><Link href={`/decisions/${l.decisionId}`}>{l.decision.no}</Link>{l.decision.status !== "active" && <span className="cell-sub"><Badge tone="bad">القرار: {DEC_STATUS_LABELS[l.decision.status]}</Badge></span>}</td>
                 <td>{l.stopReason}</td>
                 <td>{names.name(l.stoppedById)}</td>
                 <td className="nowrap">{fmtTs(l.stoppedAt)}</td>

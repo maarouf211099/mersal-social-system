@@ -47,8 +47,8 @@ export default async function OpsPage({ searchParams }: { searchParams: SP }) {
                 {TEAMS.map((t) => <optgroup key={t} label={t}>{types.filter((x) => x.team === t).map((x) => <option key={x.id} value={x.id}>{x.name} · {x.scope === "case" ? "حالة" : "عامة"} · وزن {Number(x.weight)}</option>)}</optgroup>)}
               </select></label>
               <label className="field"><span>تاريخ التنفيذ</span><input type="date" name="date" defaultValue={today} /></label>
-              <label className="field"><span>كود الحالة (لعمليات الحالات)</span><input name="caseCode" defaultValue={code} dir="ltr" /></label>
-              <label className="field"><span>الجهة / الإدارة (للعمليات العامة)</span><input name="dept" placeholder="مثال: إدارة الحسابات" /></label>
+              <label className="field"><span>كود الحالة (إلزامي لعمليات التسليم)</span><input name="caseCode" defaultValue={code} dir="ltr" /></label>
+              <label className="field"><span>الجهة / الإدارة (اختياري)</span><input name="dept" placeholder="مثال: إدارة الحسابات" /></label>
               <label className="field"><span>حالة التنفيذ</span><select name="status" defaultValue="done"><option value="done">تم</option><option value="in_progress">جاري</option><option value="new">جديد</option></select></label>
               <label className="field"><span>النتيجة</span><input name="result" placeholder="مثال: تم الرد وتأكيد العنوان" /></label>
               <label className="field"><span>عدد المرات</span><input type="number" name="count" min={1} defaultValue={1} /></label>
