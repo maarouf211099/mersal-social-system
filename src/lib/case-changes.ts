@@ -58,7 +58,7 @@ export async function applyLineRecv(tx: Prisma.TransactionClient, lineId: string
 }
 
 /** بيانات استلام خدمة جديدة: من آخر خدمة بنفس النوع للحالة، وإلا آخر خدمة، وإلا بيانات الحالة القديمة */
-export async function recvDefaults(tx: Prisma.TransactionClient, caseCode: string, serviceId: string): Promise<Recv> {
+export async function recvDefaults(tx: Prisma.TransactionClient | typeof import("./prisma").prisma, caseCode: string, serviceId: string): Promise<Recv> {
   const has = { NOT: { recvName: "", recvMethod: "", residencyStatus: "" } };
   const same = await tx.decisionLine.findFirst({ where: { caseCode, serviceId, ...has }, orderBy: [{ endMonth: "desc" }, { id: "desc" }] });
   if (same) return pickRecv(same);

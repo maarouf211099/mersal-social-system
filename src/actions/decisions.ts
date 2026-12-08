@@ -72,13 +72,14 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
     if (no && (await prisma.decision.findUnique({ where: { no } }))) fail(`رقم القرار ${no} مسجل من قبل.`);
     no ||= await nextDecisionNo();
 
+    // بيانات الاستلام لكل خدمة: من آخر خدمة بنفس النوع للحالة (وتتأكد في مكالمة استكمال البيانات) — قراءة بس، برا العملية
+    const recvOf: Awaited<ReturnType<typeof recvDefaults>>[] = [];
+    for (const l of lines) recvOf.push(await recvDefaults(prisma, code, l.svc.id));
     await prisma.$transaction(async (tx) => {
       if (!existing) {
         await tx.case.create({ data: { code, name, createdById: u.id, updatedById: u.id } });
         await logAudit(tx, u.id, "case_created", code, { name, via: "decision" });
       }
-      // بيانات الاستلام لكل خدمة: من آخر خدمة بنفس النوع للحالة (وتتأكد في مكالمة استكمال البيانات)
-      const recvOf = await Promise.all(lines.map((l) => recvDefaults(tx, code, l.svc.id)));
       const d = await tx.decision.create({
         data: { no, caseCode: code, issueDate: issue!, donor: str(f, "donor"), text: str(f, "text"), overrideNote: override, renewOfId: renewOf || null, createdById: u.id,
           status, ...(status !== "active" ? { stopReason, stoppedAt: new Date(), stoppedById: u.id } : {}),

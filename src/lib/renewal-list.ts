@@ -4,6 +4,9 @@ import { getSettings } from "./settings";
 import { addMonths, currentMonth } from "./months";
 import { noReplyDecisionIds } from "./noreply";
 
+/** ترتيب الأكواد طبيعي (رقمي): 9458 قبل 100094 */
+export const byCode = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+
 export type RenewalView = "ending" | "soon" | "sent" | "ended" | "noreply";
 
 /** قوائم التجديد (ids بس) — من آخر شهر لكل قرار. نفس الحساب في الشاشة وفي «كل اللي في القائمة» */
@@ -27,9 +30,11 @@ export async function renewalLists(m: string) {
     ended: ends.filter((g) => (g._max.endMonth ?? "") < cm).map((g) => g.decisionId),
     noreply: [...noReplyIds].filter((id) => endOf.has(id)),
   };
-  // ترتيب ثابت بآخر شهر (عشان الصفحات)
-  const byEnd = (a: string, b: string) => (endOf.get(a) ?? "").localeCompare(endOf.get(b) ?? "") || a.localeCompare(b);
-  for (const k of Object.keys(ids) as RenewalView[]) ids[k].sort(byEnd);
+  // الترتيب بكود الحالة: قرارات نفس الحالة تيجي تحت بعض (وجوه الحالة بآخر شهر) — ثابت عشان الصفحات
+  const all = [...new Set(Object.values(ids).flat())];
+  const codeOf = new Map((await prisma.decision.findMany({ where: { id: { in: all } }, select: { id: true, caseCode: true } })).map((d) => [d.id, d.caseCode]));
+  const byCase = (a: string, b: string) => byCode(codeOf.get(a) ?? "", codeOf.get(b) ?? "") || (endOf.get(a) ?? "").localeCompare(endOf.get(b) ?? "") || a.localeCompare(b);
+  for (const k of Object.keys(ids) as RenewalView[]) ids[k].sort(byCase);
   return { ids, endOf, renewLead: st.renewLead, cm };
 }
 

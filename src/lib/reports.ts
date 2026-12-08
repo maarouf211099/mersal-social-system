@@ -85,7 +85,8 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
     const decs = await prisma.decision.findMany({ where: view === "sent" ? { renewalStatus: "sent" } : { status: "active" }, include: { case: true, lines: { include: { service: true } } } });
     const rows = decs.map((d) => ({ d, end: d.lines.reduce((a, l) => (l.endMonth > a ? l.endMonth : a), "") })).filter(({ d, end }) =>
       view === "ending" ? end === m && d.renewalStatus === "none" : view === "ended" ? end < cm : view === "sent" ? d.renewalStatus === "sent"
-        : d.renewalStatus === "none" && end >= m && end >= cm && end <= addMonths(m, st.renewLead));
+        : d.renewalStatus === "none" && end >= m && end >= cm && end <= addMonths(m, st.renewLead))
+      .sort((a, b) => a.d.caseCode.localeCompare(b.d.caseCode, "en", { numeric: true }) || a.end.localeCompare(b.end)); // قرارات الحالة تحت بعض
     return { name: `التجديد-${view}-${m}`, rows: [["رقم القرار", "الكود", "الاسم", "الهاتف", "المحافظة", "الخدمات", "نص القرار", "بداية القرار", "آخر شهر", "موقف التجديد"],
       ...rows.map(({ d, end }) => [d.no, d.caseCode, d.case.name, d.case.phone, d.case.governorate, d.lines.map((l) => l.service.name).join(" + "), d.text, fmtMonth(d.lines.reduce((a, l) => (!a || l.startMonth < a ? l.startMonth : a), "")), fmtMonth(end), RENEWAL_LABELS[d.renewalStatus]])] };
   }

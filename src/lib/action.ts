@@ -18,8 +18,12 @@ export async function run(perm: Perm | undefined, fn: (u: AppUser) => Promise<st
     if (e instanceof ActionError) return { error: e.message };
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return { error: "السجل موجود من قبل (تكرار غير مسموح)." };
     if (e && typeof e === "object" && "digest" in e && String((e as any).digest).startsWith("NEXT_REDIRECT")) throw e;
-    console.error(e);
-    return { error: "حصل خطأ غير متوقع ولم يُحفظ شيء. جرّب مرة أخرى." };
+    // كود مرجعي قصير يظهر للموظف ويتسجل في اللوج — عشان نعرف السبب من صورة الشاشة
+    const ref = Date.now().toString(36).slice(-6).toUpperCase();
+    const code = e instanceof Prisma.PrismaClientKnownRequestError ? e.code : e instanceof Error ? e.name : "ERR";
+    console.error(`[action-error ${ref}]`, e);
+    const hint = code === "P2028" || code === "P1008" || code === "P2024" ? " السيرفر كان مشغول — جرّب تاني بعد دقيقة." : " جرّب مرة أخرى.";
+    return { error: `حصل خطأ غير متوقع ولم يُحفظ شيء.${hint} (كود الخطأ: ${code} · ${ref})` };
   }
 }
 
