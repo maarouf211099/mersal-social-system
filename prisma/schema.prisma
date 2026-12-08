@@ -198,6 +198,7 @@ model DecisionLine {
   entitlements Entitlement[]
 
   @@index([caseCode])
+  @@index([decisionId])
   @@index([startMonth, endMonth])
   @@index([residencyExpiry])
 }
@@ -363,6 +364,7 @@ model Refund {
   entitlement    Entitlement @relation(fields: [entitlementId], references: [id])
 
   @@index([month])
+  @@index([entitlementId])
 }
 
 // ───────────── المهام ─────────────

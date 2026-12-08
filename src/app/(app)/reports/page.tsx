@@ -92,7 +92,7 @@ async function MonthReport({ m, f, followDays, names }: { m: string; f: Filter; 
       <div className="section-title"><h2>العمليات غير المكتملة ({M.incomplete.length})</h2></div>
       <div className="card">
         <Table heads={["الحالة", "الخدمة", "الموقف", "آخر إجراء"]} empty="كل الخدمات مكتملة.">
-          {M.incomplete.slice(0, 300).map((e) => <tr key={e.id}><td><CaseLink code={e.caseCode} name={e.case.name} /></td><td>{e.serviceName}</td><td><Link href={`/cycle/${e.id}`}><StageBadge stage={e.stage} kind={e.kind} /></Link></td><td className="nowrap">{fmtTs(e.attempts.at(-1)?.createdAt ?? e.transfer?.createdAt ?? e.sentAt ?? e.createdAt)}</td></tr>)}
+          {M.incomplete.slice(0, 300).map((e) => <tr key={e.id}><td><CaseLink code={e.caseCode} name={e.case.name} /></td><td>{e.serviceName}</td><td><Link href={`/cycle/${e.id}`}><StageBadge stage={e.stage} kind={e.kind} /></Link></td><td className="nowrap">{fmtTs(e.lastAt)}</td></tr>)}
         </Table>
       </div>
       <TrendBlock m={m} f={f} followDays={followDays} />

@@ -18,9 +18,11 @@ export function resExpRange(kind: string): { gte: string; lt: string } | null {
   }
 }
 
-export function matchResExp(value: string, kind: string): boolean {
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+/** فلتر جاهز (الحدود بتتحسب مرة واحدة) — للقوائم الكبيرة */
+export function resExpMatcher(kind: string): (value: string) => boolean {
   const r = resExpRange(kind);
-  if (!r) return true;
-  const v = (value ?? "").trim();
-  return /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= r.gte && v < r.lt;
+  if (!r) return () => true;
+  return (value) => { const v = (value ?? "").trim(); return ISO.test(v) && v >= r.gte && v < r.lt; };
 }
+export const matchResExp = (value: string, kind: string) => resExpMatcher(kind)(value);

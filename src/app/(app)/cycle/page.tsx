@@ -2,11 +2,11 @@ import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { can } from "@/lib/perms";
 import { prisma } from "@/lib/prisma";
-import { cycleList, PREV_OPTIONS } from "@/lib/cycle-list";
+import { cycleList, fullOf, PREV_OPTIONS } from "@/lib/cycle-list";
 import { userNames } from "@/lib/users";
 import { STAGES, canSend, type Stage } from "@/lib/stage";
 import { RECV_METHODS, RESIDENCY } from "@/lib/constants";
-import { matchResExp, RES_EXP_OPTIONS } from "@/lib/residency";
+import { resExpMatcher, RES_EXP_OPTIONS } from "@/lib/residency";
 import { addMonths, fmtMonth } from "@/lib/months";
 import { fmtTs, money } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
@@ -25,7 +25,8 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
   const sp = await searchParams;
   const m = monthOf(sp), kind = one(sp.kind) || "financial", stage = one(sp.stage) as Stage | "", q = one(sp.q).trim(), svc = one(sp.svc), data = one(sp.data), res = one(sp.res), recv = one(sp.recv), resexp = one(sp.resexp), prev = one(sp.prev);
   const deferredView = one(sp.deferred) === "1";
-  const [{ all, list: filtered, deferredOut, prevOf }, services, batches, names] = await Promise.all([
+  const PER = 100;
+  const [{ all, list: filtered, deferredOut, prevOf, followDays }, services, batches, names] = await Promise.all([
     cycleList({ m, kind, svc, q, data, res, recv, resexp, prev, deferred: deferredView ? "1" : "" }),
     prisma.service.findMany({ where: { kind: kind as any }, orderBy: { sort: "asc" }, select: { id: true, name: true } }),
     prisma.paymentBatch.findMany({ where: { month: m, kind: kind as any }, orderBy: { createdAt: "desc" } }),
@@ -37,11 +38,16 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
   const missingN = all.filter((e) => e.stage === "missing").length;
   const deferredN = all.filter((e) => e.month !== m).length;
   const sendable = list.filter((e) => canSend(e.stage)).length;
-  const transferable = list.filter((e) => e.kind === "financial" && e.sentAt && !e.transfer && !e.stoppedAt).length;
+  const transferable = list.filter((e) => e.kind === "financial" && e.sentAt && !e.transferred && !e.stoppedAt).length;
+  // صفحات: 100 صف في الشاشة (التفاصيل الكاملة بتتحمّل للصفحة دي بس) — والإكسيل فيه الكل
+  const pages = Math.max(1, Math.ceil(list.length / PER));
+  const page = Math.min(pages, Math.max(1, Number(one(sp.page)) || 1));
+  const rows = await fullOf(list.slice((page - 1) * PER, page * PER), followDays);
   const today = new Date().toISOString().slice(0, 10);
   const base = { m, kind, svc: svc || undefined, data: data || undefined, q: q || undefined, res: res || undefined, recv: recv || undefined, resexp: resexp || undefined, prev: prev || undefined };
-  const resExpired = all.filter((e) => matchResExp(e.case.residencyExpiry, "expired")).length;
-  const resSoon = all.filter((e) => matchResExp(e.case.residencyExpiry, "soon")).length;
+  const isExpired = resExpMatcher("expired"), isSoon = resExpMatcher("soon");
+  const resExpired = all.filter((e) => isExpired(e.case.residencyExpiry)).length;
+  const resSoon = all.filter((e) => isSoon(e.case.residencyExpiry)).length;
   const exportHref = (extra: Record<string, string | undefined>) => `/api/export/cycle${qs({ ...base, stage: stage || undefined, ...extra, format: "xlsx" })}`;
   const svcName = services.find((s) => s.id === svc)?.name;
   return (
@@ -83,7 +89,9 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
             <span className="spacer" />
             {list.length > 0 && <a className="btn secondary" href={exportHref({})}><Icon.download /> تصدير Excel</a>}
           </div>
-          {can(u, "send") && <CycleActions sendable={sendable > 0} sendLabel={kind === "in_kind" ? "تم التسليم للمحدد" : kind === "card" ? "تم إرسال الكارت للمحدد" : kind === "service" ? "تم التنفيذ للمحدد" : "إرسال المحدد ضمن دفعة"} />}
+          {/* فلاتر الشاشة (لـ«كل اللي في الفلتر») */}
+          {Object.entries({ ...base, stage: stage || undefined, deferred: deferredView ? "1" : undefined }).map(([k, v]) => v ? <input key={k} type="hidden" name={`f_${k}`} value={v} /> : null)}
+          {can(u, "send") && <CycleActions total={list.length} shown={rows.length} sendable={sendable > 0} sendLabel={kind === "in_kind" ? "تم التسليم للمحدد" : kind === "card" ? "تم إرسال الكارت للمحدد" : kind === "service" ? "تم التنفيذ للمحدد" : "إرسال المحدد ضمن دفعة"} />}
           {kind === "financial" && can(u, "transfer") && transferable > 0 && (
             <details className="box" style={{ marginBottom: 12 }}>
               <summary>تسجيل التحويل للمحدد ({transferable} حالة مُرسلة تنتظر التحويل)</summary>
@@ -98,7 +106,7 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
           )}
           <Table wide heads={[<SelectAll key="a" name="ids" />, "الكود", "الاسم", "رقم الهاتف", "اسم المستلم", "الرقم القومي", "موقف الإقامة", "انتهاء الإقامة", "الخدمة", "التكلفة", "القرار", "بداية القرار", "نهاية القرار", "البيانات", "متابعة الشهر اللي فات", "الموقف"]}
             empty={all.length ? "لا استحقاقات بهذه الفلاتر." : `لم تُولَّد استحقاقات ${fmtMonth(m)} لهذا النوع بعد. اضغط «توليد استحقاقات ${fmtMonth(m)}».`}>
-            {list.slice(0, 800).map((e) => (
+            {rows.map((e) => (
               <tr key={e.id} className={e.missing.length ? "row-warn" : undefined}>
                 <td><input type="checkbox" name="ids" value={e.id} aria-label="تحديد" /></td>
                 <td className="nowrap"><Link className="strong num" href={`/cases/${encodeURIComponent(e.caseCode)}`}>{e.caseCode}</Link>{e.month !== m && <span className="cell-sub"><Badge tone="warn">مؤجل من {fmtMonth(e.month)}</Badge></span>}{e.deferReason && <span className="cell-sub" title="سبب التأجيل">السبب: {e.deferReason}</span>}</td>
@@ -119,7 +127,13 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
               </tr>
             ))}
           </Table>
-          {list.length > 800 && <p className="muted" style={{ marginTop: 26 }}>يُعرض أول 800 في الشاشة — شيت الإكسيل فيه الكل ({list.length}).</p>}
+          {pages > 1 && (
+            <div className="pager">
+              <span className="muted">صفحة {page} من {pages} · {((page - 1) * PER + 1).toLocaleString("en-US")}–{Math.min(page * PER, list.length).toLocaleString("en-US")} من {list.length.toLocaleString("en-US")}</span>
+              {page > 1 && <Link className="btn secondary small" href={`/cycle${qs({ ...base, stage: stage || undefined, deferred: deferredView ? "1" : undefined, page: String(page - 1) })}`}>السابق</Link>}
+              {page < pages && <Link className="btn secondary small" href={`/cycle${qs({ ...base, stage: stage || undefined, deferred: deferredView ? "1" : undefined, page: String(page + 1) })}`}>التالي</Link>}
+            </div>
+          )}
         </div>
       </ActionForm>
 

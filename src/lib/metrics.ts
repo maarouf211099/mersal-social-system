@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { ACTIVE_SERVICE } from "./cycle-list";
-import { loadEnts, type Ent } from "./entitlements";
+import { loadLight, type LightEnt } from "./ent-light";
 import { addMonths, currentMonth, monthRange } from "./months";
 import { FINAL, NOT_RECEIVED, type Stage } from "./stage";
 
@@ -15,8 +15,9 @@ const hasCaseF = (f: Filter) => !!(f.gov || f.nat);
 
 function effStatus(status: string, end: string) { return status === "active" && end < currentMonth() ? "ended" : status; }
 
-export async function monthEnts(m: string, f: Filter, followDays: number): Promise<Ent[]> {
-  const ents = await loadEnts({
+export async function monthEnts(m: string, f: Filter, followDays: number): Promise<LightEnt[]> {
+  // تحميل خفيف (المرحلة + أرقام التقارير) — سريع مع آلاف الاستحقاقات
+  const ents = await loadLight({
     month: m,
     // اللي حالته غير «مستمرة» ومااتبعتش: للحصر بس ومش بيتحسب في الدورة
     OR: [{ sentAt: { not: null } }, { legacySent: true }, ACTIVE_SERVICE],
@@ -26,9 +27,9 @@ export async function monthEnts(m: string, f: Filter, followDays: number): Promi
   let out = ents;
   if (f.dec) {
     const ends = new Map((await prisma.decisionLine.groupBy({ by: ["decisionId"], where: { decisionId: { in: [...new Set(ents.map((e) => e.decisionId))] } }, _max: { endMonth: true } })).map((g) => [g.decisionId, g._max.endMonth ?? ""]));
-    out = out.filter((e) => effStatus(e.line.decision.status, ends.get(e.decisionId) ?? "") === f.dec);
+    out = out.filter((e) => effStatus(e.decisionStatus, ends.get(e.decisionId) ?? "") === f.dec);
   }
-  if (f.staff) out = out.filter((e) => e.sentById === f.staff || e.transfer?.userId === f.staff || e.confirmedById === f.staff || e.attempts.some((a) => a.userId === f.staff));
+  if (f.staff) out = out.filter((e) => e.sentById === f.staff || e.trUserId === f.staff || e.confirmedById === f.staff || e.attemptUsers.includes(f.staff!));
   return out;
 }
 
@@ -64,7 +65,7 @@ export async function metrics(m: string, f: Filter, followDays: number) {
     if (e.followResult === "no_answer") bump("عدم الرد بعد 3 محاولات");
   });
   refunds.forEach((x) => bump(`استرداد: ${x.reason}`));
-  const transferred = sum(fin, (e) => e.transferred), refunded = sum(refunds, (x) => Number(x.amount));
+  const transferred = sum(fin, (e) => e.transferredN), refunded = sum(refunds, (x) => Number(x.amount));
   const final = ents.filter((e) => FINAL.includes(e.stage));
   const decEnd = (x: (typeof decs)[number]) => x.lines.reduce((a, l) => (l.endMonth > a ? l.endMonth : a), "");
   const inMonth = (dt: Date | null) => !!dt && dt >= r.gte && dt < r.lt;
@@ -74,7 +75,7 @@ export async function metrics(m: string, f: Filter, followDays: number) {
     followOps: sum(ops.filter((o) => /متابعة/.test(o.type)), cnt), deliveryOps: sum(ops.filter((o) => /تسليم/.test(o.type)), cnt),
     tasksCreated: tasks.length, tasksLate: tasks.filter((t) => (t.completedAt ? t.completedAt > t.dueAt : t.dueAt < new Date())).length, lateNow,
     due: sum(fin, (e) => e.amountN), transferred, refunded, net: transferred - refunded,
-    transferredCases: new Set(fin.filter((e) => e.transferred > 0).map((e) => e.caseCode)).size,
+    transferredCases: new Set(fin.filter((e) => e.transferredN > 0).map((e) => e.caseCode)).size,
     notRecvFin: new Set(fin.filter((e) => NOT_RECEIVED.includes(e.stage)).map((e) => e.caseCode)).size,
     beneficiaries: new Set(final.map((e) => e.caseCode)).size, received: final.length,
     notReceived: ents.filter((e) => NOT_RECEIVED.includes(e.stage)).length,

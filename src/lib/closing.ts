@@ -1,7 +1,5 @@
 import "server-only";
 import { prisma } from "./prisma";
-import { loadEnts, type Ent } from "./entitlements";
-import { getSettings } from "./settings";
 import { addMonths, currentMonth, fmtMonth } from "./months";
 import { fmtTs } from "./format";
 import { userNames } from "./users";
@@ -11,6 +9,15 @@ import { userNames } from "./users";
  * - المتابعة خلصت 3 محاولات بدون رد، أو
  * - الشهر ما اتبعتش (اتأجل) وعدّى، أو ما اتبعتش ومكالمات البيانات خلصت 3 محاولات بدون رد.
  */
+// خفيف: الحقول اللي محتاجينها بس (القائمة بتراجع 5 شهور)
+const SEL = {
+  id: true, month: true, lineId: true, caseCode: true, stoppedAt: true, followResult: true, sentAt: true, legacySent: true,
+  case: { select: { name: true, phone: true } },
+  line: { select: { beneficiary: true, service: { select: { name: true } }, decision: { select: { id: true, no: true, text: true } } } },
+} as const;
+type Ent = { id: string; month: string; lineId: string; caseCode: string; stoppedAt: Date | null; followResult: string; sentAt: Date | null; legacySent: boolean;
+  case: { name: string; phone: string }; line: { beneficiary: string; service: { name: string }; decision: { id: string; no: string; text: string } } };
+
 function unreached(e: Ent, cm: string, dataNoAnswer: number) {
   if (e.stoppedAt || e.followResult === "received" || e.followResult === "not_received") return "";
   if (e.followResult === "no_answer") return "المتابعة: 3 محاولات بدون رد";
@@ -28,12 +35,14 @@ export type ClosingRow = {
 
 /** خدمات (مش قرارات) ما اتوصلناش فيها للحالة شهرين ورا بعض — مرشحة للغلق */
 export async function closingCandidates(): Promise<ClosingRow[]> {
-  const st = await getSettings();
   const cm = currentMonth();
-  const ents = await loadEnts({
-    month: { gte: addMonths(cm, -3), lte: addMonths(cm, 1) }, // الشهر الجاي بيتولّد بدري (قفل الشهر يوم 15)
-    line: { status: "active", stoppedAt: null, decision: { status: "active" } },
-  }, st.followDays, [{ month: "desc" }]);
+  const ents: Ent[] = await prisma.entitlement.findMany({
+    where: {
+      month: { gte: addMonths(cm, -3), lte: addMonths(cm, 1) }, // الشهر الجاي بيتولّد بدري (قفل الشهر يوم 15)
+      line: { status: "active", stoppedAt: null, decision: { status: "active" } },
+    },
+    select: SEL, orderBy: [{ month: "desc" }],
+  });
   if (!ents.length) return [];
   // محاولات البيانات بدون رد ورا بعض (من آخر محاولة) لكل حالة
   const codes = [...new Set(ents.map((e) => e.caseCode))];
@@ -71,7 +80,7 @@ export async function closingCandidates(): Promise<ClosingRow[]> {
     const e = list[0];
     const ids = new Set(list.map((x) => x.id));
     return {
-      lineId: e.lineId, caseCode: e.caseCode, name: e.case.name, phone: e.case.phone, service: e.serviceName, beneficiary: e.line.beneficiary,
+      lineId: e.lineId, caseCode: e.caseCode, name: e.case.name, phone: e.case.phone, service: e.line.service.name, beneficiary: e.line.beneficiary,
       decisionId: e.line.decision.id, decisionNo: e.line.decision.no, decisionText: e.line.decision.text, months,
       attempts: attempts.filter((a) => ids.has(a.entitlementId)).map((a) => ({ at: a.createdAt, kind: a.kind === "confirm" ? "بيانات" : "متابعة", result: a.result, by: names.name(a.userId) })),
     };

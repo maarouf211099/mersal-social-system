@@ -2,10 +2,9 @@ import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/perms";
-import { getSettings } from "@/lib/settings";
 import { userNames } from "@/lib/users";
 import { RENEWAL_LABELS } from "@/lib/constants";
-import { addMonths, currentMonth, fmtMonth, toIdx } from "@/lib/months";
+import { addMonths, fmtMonth, toIdx } from "@/lib/months";
 import { fmtTs, money } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { endingBulk, markNotRenewed, sendCodesForRenewal, sendForRenewal, stopDecisions } from "@/actions/decisions";
@@ -13,37 +12,24 @@ import { Badge, CaseLink, PageHead, Seg, Table } from "@/components/ui";
 import { MonthSelect, SelectAll } from "@/components/client";
 import { ActionForm, Submit } from "@/components/forms";
 import { Icon } from "@/components/icons";
-import { noReplyDecisionIds } from "@/lib/noreply";
+import { renewalLists, type RenewalView } from "@/lib/renewal-list";
 
 export default async function RenewalPage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
   const sp = await searchParams;
   const m = monthOf(sp), view = one(sp.view) || "soon";
-  const st = await getSettings();
-  const cm = currentMonth();
-  // نحسب القوائم من آخر شهر لكل قرار (استعلام مجمّع)، ونحمّل التفاصيل للقائمة المفتوحة بس
-  const [ends, sentIds, names, noReplyIds, sentAny] = await Promise.all([
-    prisma.decisionLine.groupBy({ by: ["decisionId"], where: { decision: { status: "active" } }, _max: { endMonth: true } }),
-    prisma.decision.findMany({ where: { status: "active", renewalStatus: { not: "none" } }, select: { id: true, renewalStatus: true } }),
-    userNames(),
-    noReplyDecisionIds(), // عدم الرد لشهرين متتاليين: آخر نتيجتين متابعة لنفس الخدمة «لم يتم الرد»
-    prisma.decision.findMany({ where: { renewalStatus: "sent" }, select: { id: true } }),
-  ]);
-  const endOf = new Map(ends.map((g) => [g.decisionId, g._max.endMonth ?? ""]));
-  // اللي اتبعت للتجديد (أو اتجدد / ماتجددش) بيطلع من «تنتهي…» ويفضل في «أُرسلت للتجديد» بس
-  const handled = new Set(sentIds.map((d) => d.id));
-  const pending = ends.filter((g) => !handled.has(g.decisionId));
-  const ids = {
-    ending: pending.filter((g) => (g._max.endMonth ?? "") === m).map((g) => g.decisionId),
-    soon: pending.filter((g) => { const e = g._max.endMonth ?? ""; return e >= m && e >= cm && e <= addMonths(m, st.renewLead); }).map((g) => g.decisionId),
-    sent: sentAny.map((d) => d.id),
-    ended: ends.filter((g) => (g._max.endMonth ?? "") < cm).map((g) => g.decisionId),
-    noreply: [...noReplyIds].filter((id) => endOf.has(id)),
-  };
+  const PER = 200;
+  // القوائم كـ ids (استعلام مجمّع)، والتفاصيل بتتحمّل للصفحة المعروضة بس
+  const [{ ids, endOf, renewLead, cm }, names] = await Promise.all([renewalLists(m), userNames()]);
+  const st = { renewLead };
   const lists = ids;
-  const viewIds = (ids[view as keyof typeof ids] ?? ids.soon).slice(0, 1500);
+  const all = ids[view as RenewalView] ?? ids.soon;
+  const pages = Math.max(1, Math.ceil(all.length / PER));
+  const page = Math.min(pages, Math.max(1, Number(one(sp.page)) || 1));
+  const viewIds = all.slice((page - 1) * PER, page * PER);
+  const order = new Map(viewIds.map((id, i) => [id, i]));
   const list = (await prisma.decision.findMany({ where: { id: { in: viewIds } }, include: { case: true, lines: { include: { service: true } } } }))
-    .map((d) => ({ ...d, end: endOf.get(d.id) ?? d.lines.reduce((a, l) => (l.endMonth > a ? l.endMonth : a), "") })).sort((a, b) => a.end.localeCompare(b.end));
+    .map((d) => ({ ...d, end: endOf.get(d.id) ?? d.lines.reduce((a, l) => (l.endMonth > a ? l.endMonth : a), "") })).sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   const hint = {
     ending: `قرارات مستمرة آخر شهر فيها ${fmtMonth(m)}. راجعها قبل قفل الشهر: أرسلها للتجديد، أو أغلقها «تمت»، أو أوقفها بسبب. أي حالة غير «مستمرة» بتطلع من الصرف واستكمال البيانات (اللي ما اتبعتش بيتوقف).`,
     soon: `قرارات مستمرة آخر شهر فيها خلال ${st.renewLead} شهر من ${fmtMonth(m)} ولسه ما اتبعتتش للتجديد. أول ما تتبعت بتنتقل لـ«أُرسلت للتجديد».`,
@@ -85,6 +71,10 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
       )}
       <ActionForm action={view === "ending" ? endingBulk : view === "ended" || view === "noreply" ? stopDecisions : sendForRenewal} resetOnOk>
         <div className="card">
+          <input type="hidden" name="f_view" value={view} /><input type="hidden" name="f_m" value={m} />
+          {all.length > list.length && view !== "sent" && (
+            <label className="check all-matching"><input type="checkbox" name="allMatching" value="1" /> طبّق على كل الـ<b>{all.length.toLocaleString("en-US")}</b> قرار اللي في القائمة (مش بس الـ{list.length} المعروضين)</label>
+          )}
           {view === "ending" && (
             <div className="toolbar">
               <label className="field grow"><span>ملاحظة / سبب (مطلوب للإيقاف)</span><input name="reason" placeholder="مثال: أُرسلت لإدارة البحث · أو سبب الإيقاف" /></label>
@@ -127,6 +117,13 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
               );
             })}
           </Table>
+          {pages > 1 && (
+            <div className="pager">
+              <span className="muted">صفحة {page} من {pages} · {((page - 1) * PER + 1).toLocaleString("en-US")}–{Math.min(page * PER, all.length).toLocaleString("en-US")} من {all.length.toLocaleString("en-US")}</span>
+              {page > 1 && <Link className="btn secondary small" href={`/renewal${qs({ m, view, page: String(page - 1) })}`}>السابق</Link>}
+              {page < pages && <Link className="btn secondary small" href={`/renewal${qs({ m, view, page: String(page + 1) })}`}>التالي</Link>}
+            </div>
+          )}
         </div>
       </ActionForm>
       {view === "sent" && can(u, "renewal") && list.length > 0 && (

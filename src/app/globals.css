@@ -362,6 +362,12 @@ table.grouped tbody:hover td[rowspan] { background: #eff8f8; }
 .line-item + .line-item { margin-top: 2px; }
 .line-item small { color: var(--muted); font-size: 11.5px; }
 .pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 14px; }
+.table-wrap + .pager { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.pager .muted { margin-inline-end: auto; font-size: 12.5px; }
+/* الصف المحدد بيبان (قبل الإجراء الجماعي) */
+tbody tr:has(> td > input[name="ids"]:checked) td { background: var(--brand-50); }
+.all-matching { margin: 0 0 12px; padding: 9px 12px; border: 1px dashed var(--brand-200); border-radius: 10px; background: var(--bg-2); font-weight: 600; }
+.all-matching:has(input:checked) { border-style: solid; background: var(--brand-50); color: var(--brand-700); }
 .bar-cell { display: flex; align-items: center; gap: 8px; min-width: 120px; }
 .bar-cell .track { flex: 1; height: 8px; background: var(--bg-3); border-radius: 999px; overflow: hidden; }
 .bar-cell .track i { display: block; height: 100%; background: linear-gradient(90deg, var(--brand), #22b5b6); border-radius: 999px; }

@@ -7,6 +7,7 @@ import { can } from "@/lib/perms";
 import { fail, run, str, strs, dateOf, type State } from "@/lib/action";
 import { AUTO_OPS, DEC_STATUS_LABELS } from "@/lib/constants";
 import { logAudit, logOp } from "@/lib/ops";
+import { expandAllMatching } from "@/lib/renewal-list";
 import { currentMonth, fmtMonth, isMonth, spanMonths } from "@/lib/months";
 
 async function nextDecisionNo(): Promise<string> {
@@ -98,6 +99,7 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
 export async function stopDecisions(_p: State, f: FormData): Promise<State> {
   const status = str(f, "status") as "stopped" | "withdrawn" | "ended" | "closed";
   return run(status === "ended" ? "close" : "decision.stop", async (u) => {
+    await expandAllMatching(f);
     const ids = strs(f, "ids");
     const reason = str(f, "reason");
     if (!ids.length) fail("حدد قراراً واحداً على الأقل.");
@@ -130,6 +132,7 @@ export async function stopDecisions(_p: State, f: FormData): Promise<State> {
 /** إرسال قرارات قاربت على الانتهاء للتجديد / إعادة البحث */
 export async function sendForRenewal(_p: State, f: FormData): Promise<State> {
   return run("renewal", async (u) => {
+    await expandAllMatching(f);
     const ids = strs(f, "ids");
     const note = str(f, "note");
     if (!ids.length) fail("حدد قراراً واحداً على الأقل.");
@@ -158,6 +161,7 @@ export async function endingBulk(p: State, f: FormData): Promise<State> {
   const op = str(f, "op");
   if (op === "renew") { if (!str(f, "note")) f.set("note", str(f, "reason")); return sendForRenewal(p, f); }
   const fd = new FormData();
+  await expandAllMatching(f);
   strs(f, "ids").forEach((id) => fd.append("ids", id));
   if (op === "close") { fd.set("status", "ended"); fd.set("reason", str(f, "reason") || "انتهاء المدة"); }
   else if (op === "stop") { fd.set("status", "stopped"); fd.set("reason", str(f, "reason")); }

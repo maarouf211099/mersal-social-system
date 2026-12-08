@@ -3,13 +3,16 @@ import { prisma } from "./prisma";
 import { loadEnts, type Ent } from "./entitlements";
 import { getSettings } from "./settings";
 import { monthWithDeferred } from "./cycle-list";
+import { RECV_LINE_MISSING_WHERE } from "./recv";
 
 export type DataRow = { code: string; name: string; phone: string; missing: string[]; stage: "missing" | "needconf"; ents: Ent[]; tries: number; lastTry: Date | null; assignee: string | null; taskId: string | null };
 
 /** «استكمال البيانات»: حالات عندها استحقاق (الشهر أو مؤجل) وبيانات استلامها ناقصة أو محتاجة تأكيد */
 export async function dataList(m: string): Promise<DataRow[]> {
   const st = await getSettings();
-  const ents = (await loadEnts(monthWithDeferred(m), st.followDays)).filter((e) => e.stage === "missing");
+  // فلترة مبدئية في القاعدة: الخدمات اللي ناقصها أساسي (حسب نوعها) أو مفيش هاتف خالص — وبعدين المرحلة بالظبط
+  const maybeMissing = { legacySent: false, OR: [{ line: RECV_LINE_MISSING_WHERE }, { case: { phone: "" }, line: { recvPhone: "" } }] };
+  const ents = (await loadEnts({ AND: [monthWithDeferred(m), maybeMissing] }, st.followDays)).filter((e) => e.stage === "missing");
   const byCase = new Map<string, Ent[]>();
   ents.forEach((e) => byCase.set(e.caseCode, [...(byCase.get(e.caseCode) ?? []), e]));
   const codes = [...byCase.keys()];

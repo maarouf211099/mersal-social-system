@@ -1,0 +1,44 @@
+import "server-only";
+import { prisma } from "./prisma";
+import { getSettings } from "./settings";
+import { addMonths, currentMonth } from "./months";
+import { noReplyDecisionIds } from "./noreply";
+
+export type RenewalView = "ending" | "soon" | "sent" | "ended" | "noreply";
+
+/** قوائم التجديد (ids بس) — من آخر شهر لكل قرار. نفس الحساب في الشاشة وفي «كل اللي في القائمة» */
+export async function renewalLists(m: string) {
+  const st = await getSettings();
+  const cm = currentMonth();
+  const [ends, sentIds, noReplyIds, sentAny] = await Promise.all([
+    prisma.decisionLine.groupBy({ by: ["decisionId"], where: { decision: { status: "active" } }, _max: { endMonth: true } }),
+    prisma.decision.findMany({ where: { status: "active", renewalStatus: { not: "none" } }, select: { id: true } }),
+    noReplyDecisionIds(), // عدم الرد لشهرين متتاليين: آخر نتيجتين متابعة لنفس الخدمة «لم يتم الرد»
+    prisma.decision.findMany({ where: { renewalStatus: "sent" }, select: { id: true } }),
+  ]);
+  const endOf = new Map(ends.map((g) => [g.decisionId, g._max.endMonth ?? ""]));
+  // اللي اتبعت للتجديد (أو اتجدد / ماتجددش) بيطلع من «تنتهي…» ويفضل في «أُرسلت للتجديد» بس
+  const handled = new Set(sentIds.map((d) => d.id));
+  const pending = ends.filter((g) => !handled.has(g.decisionId));
+  const ids: Record<RenewalView, string[]> = {
+    ending: pending.filter((g) => (g._max.endMonth ?? "") === m).map((g) => g.decisionId),
+    soon: pending.filter((g) => { const e = g._max.endMonth ?? ""; return e >= m && e >= cm && e <= addMonths(m, st.renewLead); }).map((g) => g.decisionId),
+    sent: sentAny.map((d) => d.id),
+    ended: ends.filter((g) => (g._max.endMonth ?? "") < cm).map((g) => g.decisionId),
+    noreply: [...noReplyIds].filter((id) => endOf.has(id)),
+  };
+  // ترتيب ثابت بآخر شهر (عشان الصفحات)
+  const byEnd = (a: string, b: string) => (endOf.get(a) ?? "").localeCompare(endOf.get(b) ?? "") || a.localeCompare(b);
+  for (const k of Object.keys(ids) as RenewalView[]) ids[k].sort(byEnd);
+  return { ids, endOf, renewLead: st.renewLead, cm };
+}
+
+/** «طبّق على كل اللي في القائمة»: بنستبدل المحدد بكل قرارات القائمة (محسوبة على السيرفر) */
+export async function expandAllMatching(f: FormData) {
+  if (f.get("allMatching") !== "1") return;
+  f.delete("allMatching");
+  const view = String(f.get("f_view") ?? "soon") as RenewalView;
+  const { ids } = await renewalLists(String(f.get("f_m") ?? currentMonth()));
+  f.delete("ids");
+  for (const id of ids[view] ?? []) f.append("ids", id);
+}

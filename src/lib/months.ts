@@ -14,8 +14,9 @@ export function fmtMonth(m: string | null | undefined) {
 }
 
 /** التاريخ الحالي بتوقيت القاهرة */
+const CAIRO = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }); // إنشاؤه مكلف — مرة واحدة بس
 export function todayISO(d = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  return CAIRO.format(d);
 }
 export const currentMonth = (d = new Date()) => todayISO(d).slice(0, 7);
 export const monthOfDate = (d: Date) => todayISO(d).slice(0, 7);

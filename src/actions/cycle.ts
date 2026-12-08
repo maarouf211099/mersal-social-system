@@ -13,7 +13,7 @@ import { canFollow, canSend, followRequired, type Kind } from "@/lib/stage";
 import { money } from "@/lib/format";
 import { dupText, findDuplicates } from "@/lib/duplicates";
 import { pickRecv, recvMissing } from "@/lib/recv";
-import { ACTIVE_SERVICE } from "@/lib/cycle-list";
+import { ACTIVE_SERVICE, cycleList } from "@/lib/cycle-list";
 
 type Tx = Prisma.TransactionClient;
 const due = (days: number) => addDays(new Date(), days);
@@ -383,6 +383,14 @@ export async function completeAction(_p: State, f: FormData): Promise<State> {
 /** أزرار الإجراءات الجماعية في دورة الصرف (الزرار المضغوط بيحدد الإجراء) */
 export async function cycleBulk(p: State, f: FormData): Promise<State> {
   const op = str(f, "op");
+  // «كل اللي في الفلتر»: نفس فلاتر الشاشة بتتحسب تاني على السيرفر (مش بس الصفحة المعروضة)
+  if (str(f, "allMatching") === "1") {
+    const g = (k: string) => str(f, `f_${k}`) || undefined;
+    const { list } = await cycleList({ m: str(f, "f_m") || str(f, "m"), kind: g("kind") ?? "financial", svc: g("svc"), stage: g("stage"), q: g("q"), data: g("data"), res: g("res"), recv: g("recv"), resexp: g("resexp"), prev: g("prev"), deferred: g("deferred") });
+    f.delete("ids");
+    for (const e of list) f.append("ids", e.id);
+    if (!list.length) return { error: "مفيش استحقاقات بالفلاتر دي." };
+  }
   if (op === "send") return sendBatch(p, f);
   if (op === "defer") return deferEnts(p, f);
   if (op === "skip") return skipEnts(p, f);

@@ -6,7 +6,7 @@ import { STAGES } from "./stage";
 import { fmtMonth, addMonths, currentMonth } from "./months";
 import { fmtDate, fmtDur, fmtTs, pct } from "./format";
 import { userNames } from "./users";
-import { cycleList, cycleRow, CYCLE_HEADS, batchCodes } from "./cycle-list";
+import { cycleList, cycleRow, CYCLE_HEADS, batchCodes, fullOf } from "./cycle-list";
 import { casesSheet, readCaseFilter } from "./cases-list";
 import { closedLines, closingCandidates, closingSheet } from "./closing";
 import { dataList } from "./data-list";
@@ -45,7 +45,8 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
     const kindKey = extra.kind || "financial";
     const batch = extra.batch ? await prisma.paymentBatch.findUnique({ where: { id: extra.batch } }) : null;
     const svc = extra.svc ? await prisma.service.findUnique({ where: { id: extra.svc } }) : null;
-    const { list, prevOf } = await cycleList({ m, kind: kindKey, svc: extra.svc, stage: extra.stage, q: extra.q, batch: extra.batch, data: extra.data, res: extra.res, recv: extra.recv, resexp: extra.resexp, deferred: extra.deferred, prev: extra.prev });
+    const { list: light, prevOf, followDays } = await cycleList({ m, kind: kindKey, svc: extra.svc, stage: extra.stage, q: extra.q, batch: extra.batch, data: extra.data, res: extra.res, recv: extra.recv, resexp: extra.resexp, deferred: extra.deferred, prev: extra.prev });
+    const list = await fullOf(light, followDays);
     const codes = await batchCodes(list.map((e) => e.batchId));
     const total = list.reduce((a, e) => a + e.amountN, 0);
     const label = batch ? `دفعة ${batch.code}` : `${svc?.name ?? KIND_LABELS[kindKey] ?? ""} ${fmtMonth(m)}`;
@@ -57,8 +58,9 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
   }
   if (kind === "month") {
     const M = await metrics(m, f, st.followDays);
+    const full = await fullOf(M.ents, st.followDays);
     return { name: `تقرير-${m}`, rows: [["الكود", "الاسم", "المحافظة", "الجنسية", "الخدمة", "المستفيد", "القيمة", "الموقف", "المحوّل", "مرجع التحويل", "المسترد", "وصل للمستفيد", "محاولات المتابعة", "أرسله", "تاريخ الإرسال"],
-      ...M.ents.map((e) => [e.caseCode, e.case.name, e.case.governorate, e.case.nationality, e.serviceName, e.line.beneficiary, e.amountN, STAGES[e.stage].label, e.transferred, e.transfer?.ref ?? "", e.refundTotal, e.received, e.attempts.length, names.name(e.sentById), fmtTs(e.sentAt)])] };
+      ...full.map((e) => [e.caseCode, e.case.name, e.case.governorate, e.case.nationality, e.serviceName, e.line.beneficiary, e.amountN, STAGES[e.stage].label, e.transferred, e.transfer?.ref ?? "", e.refundTotal, e.received, e.attempts.length, names.name(e.sentById), fmtTs(e.sentAt)])] };
   }
   if (kind === "staff") {
     const rows = await staffStats(m, f);
