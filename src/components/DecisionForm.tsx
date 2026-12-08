@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createDecision } from "@/actions/decisions";
 import { ActionForm, Submit } from "./forms";
+import { CaseFields, RecvFields } from "./CaseFields";
 
 // نفس اختيارات الفلتر برا
 const DEC_STATUSES: [string, string][] = [["active", "مستمرة"], ["stopped", "متوقفة"], ["ended", "تمت"], ["withdrawn", "استبعاد"], ["closed", "غلق"]];
@@ -20,7 +21,7 @@ const fmt = (m: string) => (m ? `${MN[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`
 const suggest = (iso: string) => { if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); return add(`${y}-${String(m).padStart(2, "0")}`, d <= 18 ? 1 : 2); };
 
 export function DecisionForm({ services, cases, init, canOverride }: {
-  services: Svc[]; cases: { code: string; name: string; running: Running[]; beneficiaries: string[] }[];
+  services: Svc[]; cases: { code: string; name: string }[];
   init: { code?: string; renewOf?: string; donor?: string; text?: string; startAfter?: string; lines?: { svc: string; amount: string; months: number; beneficiary?: string }[] };
   canOverride: boolean;
 }) {
@@ -30,8 +31,13 @@ export function DecisionForm({ services, cases, init, canOverride }: {
   const base = init.startAfter ? add(init.startAfter, 1) : suggest(today);
   const mk = (svc: string, amount: string, months: number, start = base, beneficiary = ""): Line => ({ svc, amount, months, start, end: add(start, Math.max(1, months) - 1), note: "", touchedEnd: false, beneficiary, status: "active" });
   const [lines, setLines] = useState<Line[]>(init.lines?.length ? init.lines.map((l) => mk(l.svc, l.amount, l.months, base, l.beneficiary ?? "")) : [mk(services[0]?.id ?? "", "", 6)]);
-  const found = cases.find((c) => c.code === code.trim());
-  const info = useCaseInfo(found?.code);
+  // بيانات الحالة (والقرارات السارية للتعارض) بتتجاب من السيستم أول ما الكود يتكتب — مش محمّلة كلها في الصفحة
+  const [lookup, setLookup] = useState(code.trim());
+  useEffect(() => { const t = setTimeout(() => setLookup(code.trim()), 250); return () => clearTimeout(t); }, [code]);
+  const info = useCaseInfo(lookup);
+  const found = info && info !== "loading" && info.code === code.trim() ? info : null;
+  const [editing, setEditing] = useState(false);
+  useEffect(() => setEditing(false), [found?.code]);
   const set = (i: number, p: Partial<Line>) => setLines((ls) => ls.map((l, j) => {
     if (j !== i) return l;
     const n = { ...l, ...p };
@@ -55,7 +61,18 @@ export function DecisionForm({ services, cases, init, canOverride }: {
         <label className="field"><span>رقم القرار</span><input name="no" placeholder="تلقائي لو فاضي" /></label>
         <label className="field"><span>المتبرع</span><input name="donor" defaultValue={init.donor} /></label>
       </div>
-      {found && <CaseInfo info={info} />}
+      {(found || info === "loading") && <CaseInfo info={info} />}
+      {found && !editing && <div><button type="button" className="btn secondary small" onClick={() => setEditing(true)}>تعديل بيانات الحالة / الاستلام</button></div>}
+      {found && editing && (
+        <div className="case-edit" key={found.code}>
+          <input type="hidden" name="editData" value="1" />
+          <div className="ci-head"><b>تعديل بيانات الحالة</b><button type="button" className="btn secondary small" onClick={() => setEditing(false)}>إلغاء التعديل</button></div>
+          <CaseFields c={{ ...found, birthDate: found.birthDate ? new Date(found.birthDate) : null }} part="basic" />
+          <h3 className="section-title"><span>بيانات الاستلام للخدمات اللي في القرار ده</span></h3>
+          <RecvFields v={found.recv[0]} prefix="nr_" />
+          <p className="muted">تعديل بيانات الحالة بيتسجل في سجل التعديلات. بيانات الاستلام دي بتتسجل على كل خدمات القرار الجديد بس (الخدمات القديمة زي ما هي — تتعدل من «تعديل البيانات» في ملف الحالة).</p>
+        </div>
+      )}
       {found && (
         <fieldset className="confirm-choice">
           <legend>بيانات الاستلام للقرار ده</legend>
@@ -102,8 +119,9 @@ export function DecisionForm({ services, cases, init, canOverride }: {
   );
 }
 
-type RecvInfo = { service: string; beneficiary: string; recvName: string; recvIdNo: string; recvMethod: string; recvPhone: string; residencyStatus: string; residencyExpiry: string; missing: string[] };
-type Info = { name: string; nationality: string; governorate: string; area: string; address: string; phone: string; age: number | null; unhcr: string; recv: RecvInfo[] };
+type RecvInfo = { service: string; beneficiary: string; recvName: string; recvIdNo: string; recvMethod: string; recvPhone: string; recvBranch: string; idExpiry: string; residencyStatus: string; residencyExpiry: string; missing: string[] };
+type Info = { code: string; name: string; gender: string; birthDate: string | null; religion: string; familySize: number | null; nationality: string; governorate: string; area: string; address: string;
+  phone: string; phone2: string; age: number | null; unhcr: string; description: string; recv: RecvInfo[]; running: Running[]; beneficiaries: string[] };
 
 /** البيانات الأولية بتتجاب من السيستم أول ما الكود يتكتب */
 function useCaseInfo(code?: string) {

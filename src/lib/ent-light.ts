@@ -67,7 +67,7 @@ function calc(r: Row, followDays: number) {
 const chunks = <T,>(a: T[], n = 5000) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
 /** الاستحقاقات بالمرحلة (خفيف) — بنفس شروط Prisma وبنفس الترتيب (بالكود) */
-export async function loadLight(where: Prisma.EntitlementWhereInput, followDays: number): Promise<LightEnt[]> {
+export async function loadLight(where: Prisma.EntitlementWhereInput, followDays: number, opts: { prev?: boolean } = {}): Promise<LightEnt[]> {
   const ids = (await prisma.entitlement.findMany({ where, select: { id: true }, orderBy: [{ caseCode: "asc" }, { month: "asc" }] })).map((x) => x.id);
   if (!ids.length) return [];
   const rows: Row[] = [];
@@ -78,7 +78,7 @@ export async function loadLight(where: Prisma.EntitlementWhereInput, followDays:
   // الشهر اللي فات لنفس الخدمة
   const pairs = rows.map((r) => ({ lineId: r.lineId, month: addMonths(r.month, -1) }));
   const prevRows: Row[] = [];
-  for (const part of chunks(pairs)) {
+  for (const part of opts.prev === false ? [] : chunks(pairs)) {
     prevRows.push(...(await prisma.$queryRaw<Row[]>`${SELECT}
       JOIN unnest(${part.map((p) => p.lineId)}::text[], ${part.map((p) => p.month)}::text[]) AS k(line_id, m) ON k.line_id = e."lineId" AND k.m = e.month`));
   }

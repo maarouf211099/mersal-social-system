@@ -40,6 +40,7 @@ export function Shell({ user, current, counts, children }: { user: AppUser; curr
         { href: "/admin/users", label: "المستخدمون", icon: Icon.users },
         { href: "/admin/settings", label: "الإعدادات", icon: Icon.settings },
         { href: "/admin/import", label: "استيراد البيانات", icon: Icon.upload },
+        { href: "/admin/perf", label: "فحص السرعة", icon: Icon.activity },
       ] : []),
     ] }] : []),
   ];

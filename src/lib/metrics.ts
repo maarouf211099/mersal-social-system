@@ -23,7 +23,7 @@ export async function monthEnts(m: string, f: Filter, followDays: number): Promi
     OR: [{ sentAt: { not: null } }, { legacySent: true }, ACTIVE_SERVICE],
     ...(f.svc ? { line: { serviceId: f.svc } } : {}),
     ...(hasCaseF(f) ? { case: caseWhere(f) } : {}),
-  }, followDays);
+  }, followDays, { prev: false }); // التقارير مش محتاجة الشهر اللي فات
   let out = ents;
   if (f.dec) {
     const ends = new Map((await prisma.decisionLine.groupBy({ by: ["decisionId"], where: { decisionId: { in: [...new Set(ents.map((e) => e.decisionId))] } }, _max: { endMonth: true } })).map((g) => [g.decisionId, g._max.endMonth ?? ""]));

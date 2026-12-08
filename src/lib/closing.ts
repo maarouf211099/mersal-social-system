@@ -9,12 +9,6 @@ import { userNames } from "./users";
  * - المتابعة خلصت 3 محاولات بدون رد، أو
  * - الشهر ما اتبعتش (اتأجل) وعدّى، أو ما اتبعتش ومكالمات البيانات خلصت 3 محاولات بدون رد.
  */
-// خفيف: الحقول اللي محتاجينها بس (القائمة بتراجع 5 شهور)
-const SEL = {
-  id: true, month: true, lineId: true, caseCode: true, stoppedAt: true, followResult: true, sentAt: true, legacySent: true,
-  case: { select: { name: true, phone: true } },
-  line: { select: { beneficiary: true, service: { select: { name: true } }, decision: { select: { id: true, no: true, text: true } } } },
-} as const;
 type Ent = { id: string; month: string; lineId: string; caseCode: string; stoppedAt: Date | null; followResult: string; sentAt: Date | null; legacySent: boolean;
   case: { name: string; phone: string }; line: { beneficiary: string; service: { name: string }; decision: { id: string; no: string; text: string } } };
 
@@ -36,13 +30,20 @@ export type ClosingRow = {
 /** خدمات (مش قرارات) ما اتوصلناش فيها للحالة شهرين ورا بعض — مرشحة للغلق */
 export async function closingCandidates(): Promise<ClosingRow[]> {
   const cm = currentMonth();
-  const ents: Ent[] = await prisma.entitlement.findMany({
-    where: {
-      month: { gte: addMonths(cm, -3), lte: addMonths(cm, 1) }, // الشهر الجاي بيتولّد بدري (قفل الشهر يوم 15)
-      line: { status: "active", stoppedAt: null, decision: { status: "active" } },
-    },
-    select: SEL, orderBy: [{ month: "desc" }],
-  });
+  // استعلام SQL واحد (آلاف الصفوف على 5 شهور) — أسرع كتير من include متداخل
+  const rows = await prisma.$queryRaw<{ id: string; month: string; lineId: string; caseCode: string; stoppedAt: Date | null; followResult: string; sentAt: Date | null; legacySent: boolean;
+    caseName: string; phone: string; beneficiary: string; serviceName: string; decisionId: string; decisionNo: string; decisionText: string }[]>`
+    SELECT e.id, e.month, e."lineId", e."caseCode", e."stoppedAt", e."followResult"::text AS "followResult", e."sentAt", e."legacySent",
+      c.name AS "caseName", c.phone, l.beneficiary, s.name AS "serviceName", d.id AS "decisionId", d.no AS "decisionNo", d.text AS "decisionText"
+    FROM "Entitlement" e
+    JOIN "DecisionLine" l ON l.id = e."lineId" AND l.status = 'active' AND l."stoppedAt" IS NULL
+    JOIN "Decision" d ON d.id = l."decisionId" AND d.status = 'active'
+    JOIN "Service" s ON s.id = l."serviceId"
+    JOIN "Case" c ON c.code = e."caseCode"
+    WHERE e.month >= ${addMonths(cm, -3)} AND e.month <= ${addMonths(cm, 1)}
+    ORDER BY e.month DESC`;
+  const ents: Ent[] = rows.map((r) => ({ id: r.id, month: r.month, lineId: r.lineId, caseCode: r.caseCode, stoppedAt: r.stoppedAt, followResult: r.followResult, sentAt: r.sentAt, legacySent: r.legacySent,
+    case: { name: r.caseName, phone: r.phone }, line: { beneficiary: r.beneficiary, service: { name: r.serviceName }, decision: { id: r.decisionId, no: r.decisionNo, text: r.decisionText } } }));
   if (!ents.length) return [];
   // محاولات البيانات بدون رد ورا بعض (من آخر محاولة) لكل حالة
   const codes = [...new Set(ents.map((e) => e.caseCode))];

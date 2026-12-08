@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { recvDefaults } from "@/lib/case-changes";
+import { applyCaseChanges, readCaseFields, readRecvFields, recvDefaults } from "@/lib/case-changes";
 import { can } from "@/lib/perms";
 import { fail, run, str, strs, dateOf, type State } from "@/lib/action";
 import { AUTO_OPS, DEC_STATUS_LABELS } from "@/lib/constants";
@@ -74,13 +74,19 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
     no ||= await nextDecisionNo();
 
     // بيانات الاستلام لكل خدمة: من آخر خدمة بنفس النوع للحالة (وتتأكد في مكالمة استكمال البيانات) — قراءة بس، برا العملية
+    // «تعديل بيانات الحالة / الاستلام» من فورم القرار: بيانات الحالة بتتحدث، وبيانات الاستلام دي بتتسجل على خدمات القرار ده
+    const editData = !!existing && str(f, "editData") === "1";
+    const casePatch = editData ? readCaseFields(f) : {};
+    if (editData && !casePatch.name) fail("اسم الحالة مطلوب.");
+    const recvOverride = editData ? readRecvFields(f, "nr_") : {};
     const recvOf: Awaited<ReturnType<typeof recvDefaults>>[] = [];
-    for (const l of lines) recvOf.push(await recvDefaults(prisma, code, l.svc.id));
+    for (const l of lines) recvOf.push({ ...(await recvDefaults(prisma, code, l.svc.id)), ...recvOverride });
     await prisma.$transaction(async (tx) => {
       if (!existing) {
         await tx.case.create({ data: { code, name, createdById: u.id, updatedById: u.id } });
         await logAudit(tx, u.id, "case_created", code, { name, via: "decision" });
       }
+      if (editData) await applyCaseChanges(tx, code, casePatch, u.id, "تعديل مع تسجيل قرار");
       const d = await tx.decision.create({
         data: { no, caseCode: code, issueDate: issue!, donor: str(f, "donor"), text: str(f, "text"), overrideNote: override, renewOfId: renewOf || null, createdById: u.id,
           status, ...(status !== "active" ? { stopReason, stoppedAt: new Date(), stoppedById: u.id } : {}),

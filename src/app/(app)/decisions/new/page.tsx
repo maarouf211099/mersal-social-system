@@ -9,16 +9,11 @@ export default async function NewDecisionPage({ searchParams }: { searchParams: 
   const u = await requirePageUser({ perm: "decision" });
   const sp = await searchParams;
   const renewId = one(sp.renew);
-  const [services, cases, lines, bens] = await Promise.all([
+  // الأكواد بس (للاختيار) — بيانات الحالة وقراراتها السارية بتتجاب لما الكود يتكتب
+  const [services, cases] = await Promise.all([
     prisma.service.findMany({ where: { isActive: true }, orderBy: { sort: "asc" } }),
     prisma.case.findMany({ select: { code: true, name: true }, orderBy: { code: "asc" } }),
-    prisma.decisionLine.findMany({ where: { decision: { status: "active" } }, select: { caseCode: true, serviceId: true, startMonth: true, endMonth: true, beneficiary: true, decision: { select: { no: true } } } }),
-    prisma.decisionLine.findMany({ where: { beneficiary: { not: "" } }, select: { caseCode: true, beneficiary: true }, distinct: ["caseCode", "beneficiary"] }),
   ]);
-  const running = new Map<string, { serviceId: string; start: string; end: string; no: string; beneficiary: string }[]>();
-  const benMap = new Map<string, string[]>();
-  bens.forEach((b) => benMap.set(b.caseCode, [...(benMap.get(b.caseCode) ?? []), b.beneficiary]));
-  lines.forEach((l) => running.set(l.caseCode, [...(running.get(l.caseCode) ?? []), { serviceId: l.serviceId, start: l.startMonth, end: l.endMonth, no: l.decision.no, beneficiary: l.beneficiary }]));
   let init: Parameters<typeof DecisionForm>[0]["init"] = { code: one(sp.code) };
   let dropped: string[] = [];
   if (renewId) {
@@ -36,7 +31,7 @@ export default async function NewDecisionPage({ searchParams }: { searchParams: 
       {dropped.length > 0 && <div className="alert warn"><span>خدمات في القرار القديم مش متاحة للقرارات الجديدة ومش هتتنقل للتجديد: {dropped.join("، ")}. لو محتاجها اختار خدمة بديلة.</span></div>}
       <div className="card">
         <DecisionForm services={services.map((s) => ({ id: s.id, name: s.name, kind: s.kind, cycle: s.cycle }))}
-          cases={cases.map((c) => ({ ...c, running: running.get(c.code) ?? [], beneficiaries: benMap.get(c.code) ?? [] }))} init={init} canOverride={can(u, "decision.override")} />
+          cases={cases} init={init} canOverride={can(u, "decision.override")} />
       </div>
     </>
   );

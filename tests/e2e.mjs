@@ -449,6 +449,19 @@ await s3.goto(BASE + "/my"); await s3.waitForURL(/login/, { timeout: 15000 }).ca
 ok(s3.url().includes("/login"), "المستخدم المحذوف اتسجل خروجه ومايقدرش يكمل");
 await c3.close();
 
+// ── تعديل بيانات الحالة والاستلام من فورم القرار
+await go("/decisions/new?code=5001");
+await p.getByRole("button", { name: "تعديل بيانات الحالة / الاستلام" }).click();
+await p.locator(".case-edit").getByLabel("المنطقة").fill("منطقة من فورم القرار");
+await p.locator('.case-edit input[name="nr_recvName"]').fill("مستلم من فورم القرار");
+await p.locator('input[name="confirmCall"][value="0"]').check();
+await p.getByLabel("تاريخ القرار").fill(prevDay5);
+await p.locator('select[name="svc"]').selectOption(await svcVal("أثاث"));
+await p.locator('input[name="amount"]').fill("0"); await p.locator('input[name="months"]').fill("1");
+await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5001\?saved/); await p.waitForLoadState("networkidle");
+const body5001 = await p.locator("main").innerText();
+ok(body5001.includes("منطقة من فورم القرار") && body5001.includes("مستلم من فورم القرار"), "تعديل بيانات الحالة والاستلام من فورم القرار");
+
 // ── قرار جديد لحالة مسجلة باختيار «تنزل استكمال البيانات»: البيانات بتفضل، والحالة بتستنى مكالمة تأكيد
 await go("/decisions/new?code=5001");
 await p.getByLabel("تاريخ القرار").fill(prevDay5);
