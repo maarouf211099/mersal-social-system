@@ -22,7 +22,7 @@ export default async function DataPage({ searchParams }: { searchParams: SP }) {
   const rows = all.filter(mine).filter((r) => (view === "all" || (view === "noans" ? r.tries >= 3 : r.stage === view && r.tries < 3)) && (!q || r.code.includes(q) || r.name.includes(q) || r.phone.includes(q)));
   return (
     <>
-      <PageHead title="استكمال البيانات" sub="الحالات اللي عندها صرف الشهر ده (أو مؤجل) وبيانات الاستلام ناقصة: الهاتف، اسم المستلم، الرقم القومي، موقف الإقامة وتاريخ انتهائها. مش بتتبعت ولا بتنزل المتابعة لحد ما تكمل.">
+      <PageHead title="استكمال البيانات" sub="الحالات اللي عندها صرف الشهر ده (أو مؤجل) وناقصها بيانات أساسية حسب نوع الخدمة — الكروت: الهاتف بس · العيني والفوط والخدمات: الهاتف واسم المستلم · المالي: الهاتف واسم المستلم والرقم القومي وموقف الإقامة وانتهاؤها. مش بتتبعت ولا بتنزل المتابعة لحد ما تكمل.">
         <MonthSelect value={m} options={monthOpts(m)} />
       </PageHead>
       <div className="tabs" role="tablist">

@@ -38,8 +38,8 @@ export default async function CaseFilePage({ params, searchParams }: { params: P
   const status = (d: (typeof decs)[number]) => (d.status === "active" && decEnd(d) < cm ? "ended" : d.status);
   const lines = decs.flatMap((d) => d.lines.map((l) => ({ d, l })));
   // بيانات الاستلام لكل خدمة شغالة (أو خلصت قريب)
-  const liveLines = lines.filter(({ d, l }) => d.status === "active" && l.status === "active" && !l.stoppedAt && l.endMonth >= cm).map((x) => ({ ...x, miss: recvMissing({ phone: c.phone, ...x.l }) }));
-  const recvLines = liveLines.length ? liveLines : lines.slice(0, 3).map((x) => ({ ...x, miss: recvMissing({ phone: c.phone, ...x.l }) }));
+  const liveLines = lines.filter(({ d, l }) => d.status === "active" && l.status === "active" && !l.stoppedAt && l.endMonth >= cm).map((x) => ({ ...x, miss: recvMissing({ phone: c.phone, ...x.l }, x.l.service.kind) }));
+  const recvLines = liveLines.length ? liveLines : lines.slice(0, 3).map((x) => ({ ...x, miss: recvMissing({ phone: c.phone, ...x.l }, x.l.service.kind) }));
   const miss = [...new Set(liveLines.flatMap((x) => x.miss))];
   const kv = (l: string, v: React.ReactNode) => <div><span>{l}</span>{v || "—"}</div>;
   return (

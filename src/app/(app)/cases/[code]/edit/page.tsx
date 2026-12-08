@@ -15,7 +15,7 @@ export default async function EditCasePage({ params }: { params: Promise<{ code:
   const c = await prisma.case.findUnique({ where: { code } });
   if (!c) notFound();
   // الخدمات الشغالة (أو اللي خلصت قريب) — كل واحدة ليها بيانات استلامها
-  const inc = { service: { select: { name: true } }, decision: { select: { no: true } } } as const;
+  const inc = { service: { select: { name: true, kind: true } }, decision: { select: { no: true } } } as const;
   const live = await prisma.decisionLine.findMany({
     where: { caseCode: code, status: "active", stoppedAt: null, decision: { status: "active" }, endMonth: { gte: addMonths(currentMonth(), -2) } },
     include: inc, orderBy: [{ startMonth: "desc" }],
@@ -35,7 +35,7 @@ export default async function EditCasePage({ params }: { params: Promise<{ code:
           {lines.length === 0 && <p className="muted">مفيش خدمات مسجلة للحالة دي.</p>}
           {!live.length && lines.length > 0 && <p className="muted">مفيش خدمات شغالة — دي آخر الخدمات المسجلة.</p>}
           {lines.map((l) => {
-            const miss = recvMissing({ phone: c.phone, ...l });
+            const miss = recvMissing({ phone: c.phone, ...l }, l.service.kind);
             return (
               <fieldset key={l.id} className="recv-line">
                 <legend>{l.service.name}{l.beneficiary && ` · ${l.beneficiary}`} <span className="muted">· قرار {l.decision.no} · {fmtMonth(l.startMonth)} ← {fmtMonth(l.endMonth)}</span> {miss.length ? <Badge tone="warn">ناقص: {miss.join("، ")}</Badge> : <Badge tone="ok">مكتملة</Badge>}</legend>

@@ -76,7 +76,7 @@ export async function generateMonth(_p: State, f: FormData): Promise<State> {
     // فريق البيانات: الحالات اللي بيانات استلامها ناقصة (حتى لو مؤكدة قبل كده) أو محتاجة تأكيد
     // بيانات الاستلام بتاعة كل خدمة + هاتف الحالة
     const phoneOf = new Map((await prisma.case.findMany({ where: { code: { in: codes } }, select: { code: true, phone: true } })).map((c) => [c.code, c.phone]));
-    const missingFor = new Map(todo.map((l) => [l.id, recvMissing({ phone: phoneOf.get(l.caseCode) ?? "", ...pickRecv(l) })]));
+    const missingFor = new Map(todo.map((l) => [l.id, recvMissing({ phone: phoneOf.get(l.caseCode) ?? "", ...pickRecv(l) }, l.service.kind)]));
     const openDataTask = new Set((await prisma.task.findMany({ where: { kind: "confirm", caseCode: { in: codes }, status: { in: ["new", "in_progress", "stuck"] } }, select: { caseCode: true } })).map((t) => t.caseCode));
     const created = await prisma.$transaction(async (tx) => {
       const confTaskFor = new Set<string>(openDataTask as Set<string>);
@@ -135,7 +135,7 @@ export async function confirmData(_p: State, f: FormData): Promise<State> {
     const c0 = await prisma.case.findUniqueOrThrow({ where: { code: e.caseCode } });
     const recvAfter = { ...pickRecv(e.line), ...recvPatch };
     const phone = String(patch.phone ?? c0.phone);
-    const miss = recvMissing({ phone, ...recvAfter });
+    const miss = recvMissing({ phone, ...recvAfter }, e.kind);
     if (e.kind === "financial" && !miss.length) {
       if (!RECV_METHODS.includes(recvAfter.recvMethod)) fail("طريقة الاستلام مطلوبة قبل الإرسال للصرف.");
       if (WALLET_METHODS.includes(recvAfter.recvMethod) && !recvAfter.recvPhone) fail("رقم المحفظة / الاستلام مطلوب.");

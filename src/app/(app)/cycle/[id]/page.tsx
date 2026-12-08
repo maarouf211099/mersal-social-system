@@ -39,7 +39,7 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
   // خدمات تانية شغالة لنفس الحالة (لو المستلم نفسه ممكن تتطبق عليها نفس البيانات)
   const others = e.stage === "missing" ? await prisma.decisionLine.findMany({
     where: { caseCode: e.caseCode, id: { not: e.lineId }, status: "active", stoppedAt: null, decision: { status: "active" }, endMonth: { gte: addMonths(e.month, -1) } },
-    include: { service: { select: { name: true } } }, orderBy: { startMonth: "desc" },
+    include: { service: { select: { name: true, kind: true } } }, orderBy: { startMonth: "desc" },
   }) : [];
   const today = new Date().toISOString().slice(0, 10);
   const policyOpts = Object.entries(POLICY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>);
@@ -93,7 +93,7 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
               <fieldset className="recv-line">
                 <legend>نفس بيانات الاستلام دي لخدمات تانية للحالة؟ <span className="muted">(علّم بس لو نفس المستلم ونفس طريقة الاستلام)</span></legend>
                 {others.map((o) => {
-                  const m = recvMissing({ phone: c.phone, ...o });
+                  const m = recvMissing({ phone: c.phone, ...o }, o.service.kind);
                   return (
                     <label key={o.id} className="check" style={{ display: "flex", marginBottom: 6 }}>
                       <input type="checkbox" name="alsoLines" value={o.id} /> {o.service.name}{o.beneficiary && ` · ${o.beneficiary}`}
@@ -104,7 +104,7 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
               </fieldset>
             )}
             <label className="field"><span>ملاحظات المكالمة</span><textarea name="note" /></label>
-            <p className="muted">البيانات دي بتتحفظ على الخدمة دي بس (كل خدمة ليها مستلم وطريقة استلام وإقامة)، والقيمة القديمة بتتحفظ في سجل التعديلات. للمالي: الهاتف وطريقة الاستلام (ورقم المحفظة) إلزامية. لو اسم المستلم أو الرقم القومي أو موقف الإقامة لسه ناقص، الخدمة هتفضل «بيانات ناقصة».</p>
+            <p className="muted">البيانات دي بتتحفظ على الخدمة دي بس (كل خدمة ليها مستلم وطريقة استلام وإقامة)، والقيمة القديمة بتتحفظ في سجل التعديلات. للمالي: الهاتف وطريقة الاستلام (ورقم المحفظة) إلزامية. الأساسي حسب نوع الخدمة — الكروت: الهاتف بس · العيني والفوط والخدمات: الهاتف واسم المستلم · المالي: الهاتف واسم المستلم والرقم القومي وموقف الإقامة وانتهاؤها. لو الأساسي ناقص، الخدمة هتفضل «بيانات ناقصة».</p>
             <div><Submit>حفظ النتيجة</Submit></div>
           </ActionForm>
         </div>

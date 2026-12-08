@@ -87,7 +87,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
                 // بيانات الاستلام بتاعة كل خدمة لوحدها
                 const recvCell = (l: (typeof lines)[number]["l"] | null) => {
                   if (!l) return <td className="info-cell muted">—</td>;
-                  const miss = recvMissing({ phone: c.phone, ...l });
+                  const miss = recvMissing({ phone: c.phone, ...l }, l.service.kind);
                   return (
                     <td className="info-cell">
                       {miss.length ? <Badge tone="warn">ناقصة</Badge> : <Badge tone="ok">مكتملة</Badge>}

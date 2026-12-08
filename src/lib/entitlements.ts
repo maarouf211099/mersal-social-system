@@ -31,14 +31,14 @@ function enrich(raw: Raw, prevResolved: boolean | null, followDays: number): Ent
     kind, needsFollow: e.line.service.needsFollow, amount: amountN, needsConfirm: e.needsConfirm, confirmedAt: e.confirmedAt,
     holdApprovedAt: e.holdApprovedAt, sentAt: e.sentAt, legacySent: e.legacySent, followResult: e.followResult,
     stuckReason: e.stuckReason, stoppedAt: e.stoppedAt, transfer, refundTotal, unanswered, prevResolved, followDays,
-    missing: recvMissing(e.case).length > 0,
+    missing: recvMissing(e.case, kind).length > 0,
   });
   const transferred = transferredAmount({ transfer, legacySent: e.legacySent, kind, amount: amountN });
   return {
     ...e, stage, kind, serviceName: e.line.service.name, amountN, transferred, refundTotal,
     received: netReceived(stage, transferred, amountN, refundTotal), unanswered,
     followDone: e.followResult !== "none" || e.attempts.some((a) => a.answered) || unanswered >= 3,
-    settled: !!e.settledHow, missing: recvMissing(e.case),
+    settled: !!e.settledHow, missing: recvMissing(e.case, kind),
   };
 }
 

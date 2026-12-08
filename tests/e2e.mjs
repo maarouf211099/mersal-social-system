@@ -393,6 +393,24 @@ ok((await p.locator(".chg").first().innerText()).includes(`(${svc0}`), "سجل �
 await go(`/cases?q=5001&res=${encodeURIComponent("بدون إقامة")}`);
 ok(await p.locator("table.grouped td", { hasText: svc0 }).count() > 0, "فلتر موقف الإقامة على مستوى الخدمة");
 
+// ── البيانات الأساسية حسب نوع الخدمة: الكارت محتاج الهاتف بس
+await go("/decisions/new");
+await p.locator('input[name="code"]').fill("5005"); await p.locator('input[name="name"]').fill("حالة كارت بس");
+await p.getByLabel("تاريخ القرار").fill(prevDay5);
+await p.locator('select[name="svc"]').first().selectOption(await svcVal("كارت كازيون"));
+await p.locator('input[name="amount"]').first().fill("500"); await p.locator('input[name="months"]').first().fill("3");
+await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5005/); await p.waitForLoadState("networkidle");
+await go(`/cycle?m=${month}`);
+await p.getByRole("button", { name: /^توليد استحقاقات/ }).click(); await p.waitForSelector(".alert.ok, .alert.bad"); await p.waitForLoadState("networkidle");
+await go(`/data?m=${month}&view=all&q=5005`);
+const row5005 = await p.locator("tr", { hasText: "5005" }).first().innerText();
+ok(row5005.includes("رقم الهاتف") && !row5005.includes("اسم المستلم") && !row5005.includes("الرقم القومي"), "الكارت: الناقص الهاتف بس (مش المستلم ولا الرقم القومي)");
+await go("/cases/5005/edit");
+await p.getByLabel("هاتف", { exact: true }).fill("01098765432");
+await p.getByRole("button", { name: "حفظ التعديلات" }).click(); await p.waitForURL(/\/cases\/5005\?saved/);
+await go(`/data?m=${month}&view=all&q=5005`);
+ok(await p.locator("td", { hasText: "5005" }).count() === 0, "الكارت بالهاتف بس بيبقى مكتمل ويطلع من استكمال البيانات");
+
 // ── المستخدمون: تغيير كلمة المرور مباشرة ثم الحذف
 await go("/admin/users");
 const staffRow = p.locator("tr", { hasText: "staff.test@mersal-ngo.org" });
