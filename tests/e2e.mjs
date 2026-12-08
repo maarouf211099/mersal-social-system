@@ -398,6 +398,19 @@ ok((await p.locator(".chg").first().innerText()).includes(`(${svc0}`), "سجل �
 await go(`/cases?q=5001&res=${encodeURIComponent("بدون إقامة")}`);
 ok(await p.locator("table.grouped td", { hasText: svc0 }).count() > 0, "فلتر موقف الإقامة على مستوى الخدمة");
 
+// ── تعديل مدة الخدمة (البداية/النهاية/المدة) من صفحة تعديل البيانات
+await go("/cases/5001/edit");
+const f0 = p.locator("fieldset.recv-line").first();
+const end0 = await f0.locator('input[name$="_end"]').inputValue();
+const endN = `${addM(end0, 2)}`;
+await f0.locator('input[name$="_end"]').fill(endN);
+await p.getByRole("button", { name: "حفظ التعديلات" }).click(); await p.waitForTimeout(1200);
+ok((await p.locator(".alert.bad").allInnerTexts()).join(" ").includes("سبب تعديل المدة"), "تعديل المدة من غير سبب مرفوض");
+await f0.locator('input[name$="_reason"]').fill("خطأ في الإدخال");
+await p.getByRole("button", { name: "حفظ التعديلات" }).click(); await p.waitForURL(/\/cases\/5001\?saved/); await p.waitForLoadState("networkidle");
+await go("/cases/5001/edit");
+ok(await p.locator("fieldset.recv-line").first().locator('input[name$="_end"]').inputValue() === endN, "تعديل نهاية القرار من صفحة تعديل البيانات");
+
 // ── البيانات الأساسية حسب نوع الخدمة: الكارت محتاج الهاتف بس
 await go("/decisions/new");
 await p.locator('input[name="code"]').fill("5005"); await p.locator('input[name="name"]').fill("حالة كارت بس");
