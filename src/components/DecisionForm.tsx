@@ -50,7 +50,7 @@ export function DecisionForm({ services, cases, init, canOverride }: {
         <label className="field"><span>اسم الحالة {found ? "" : "*"}</span>{found ? <input key="found" value={found.name} disabled readOnly /> : <input key="new" name="name" placeholder="كود جديد: اكتب الاسم لتسجيل الحالة" />}</label>
         <label className="field"><span>تاريخ القرار</span><input type="date" name="issueDate" value={issue} onChange={(e) => {
           setIssue(e.target.value); const s = suggest(e.target.value);
-          if (s && !init.startAfter) setLines((ls) => ls.map((l) => ({ ...l, start: s, end: l.touchedEnd ? l.end : add(s, l.months - 1) })));
+          if (s && !init.startAfter) setLines((ls) => ls.map((l) => ({ ...l, start: s, end: l.touchedEnd ? l.end : add(s, Math.max(1, l.months) - 1) })));
         }} /></label>
         <label className="field"><span>رقم القرار</span><input name="no" placeholder="تلقائي لو فاضي" /></label>
         <label className="field"><span>المتبرع</span><input name="donor" defaultValue={init.donor} /></label>
