@@ -56,6 +56,13 @@ export function DecisionForm({ services, cases, init, canOverride }: {
         <label className="field"><span>المتبرع</span><input name="donor" defaultValue={init.donor} /></label>
       </div>
       {found && <CaseInfo info={info} />}
+      {found && (
+        <fieldset className="confirm-choice">
+          <legend>بيانات الاستلام للقرار ده</legend>
+          <label className="check"><input type="radio" name="confirmCall" value="1" defaultChecked /> الحالة تنزل «استكمال البيانات» لمكالمة تأكيد <span className="muted">(البيانات الحالية بتفضل زي ما هي، ومش هتتبعت للصرف لحد ما تتأكد)</span></label>
+          <label className="check"><input type="radio" name="confirmCall" value="0" /> البيانات مؤكدة — مش محتاجة مكالمة <span className="muted">(تطلع للصرف على طول لو مكتملة)</span></label>
+        </fieldset>
+      )}
       <datalist id="caseCodes">{cases.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
       <div className="alert">بداية الصرف المقترحة من تاريخ القرار: <b>{fmt(suggest(issue))}</b> (القرار من 19 إلى 18 يبدأ صرفه أول الشهر التالي). لا يُنشأ أي استحقاق بعد شهر النهاية.</div>
       <label className="field"><span>نص القرار (اختياري)</span><textarea name="text" defaultValue={init.text} /></label>

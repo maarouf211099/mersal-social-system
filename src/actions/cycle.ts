@@ -76,7 +76,7 @@ export async function generateMonth(_p: State, f: FormData): Promise<State> {
     // فريق البيانات: الحالات اللي بيانات استلامها ناقصة (حتى لو مؤكدة قبل كده) أو محتاجة تأكيد
     // بيانات الاستلام بتاعة كل خدمة + هاتف الحالة
     const phoneOf = new Map((await prisma.case.findMany({ where: { code: { in: codes } }, select: { code: true, phone: true } })).map((c) => [c.code, c.phone]));
-    const missingFor = new Map(todo.map((l) => [l.id, recvMissing({ phone: phoneOf.get(l.caseCode) ?? "", ...pickRecv(l) }, l.service.kind)]));
+    const missingFor = new Map(todo.map((l) => [l.id, recvMissing({ phone: phoneOf.get(l.caseCode) ?? "", ...pickRecv(l), confirmCall: l.confirmCall }, l.service.kind)]));
     const openDataTask = new Set((await prisma.task.findMany({ where: { kind: "confirm", caseCode: { in: codes }, status: { in: ["new", "in_progress", "stuck"] } }, select: { caseCode: true } })).map((t) => t.caseCode));
     const created = await prisma.$transaction(async (tx) => {
       const confTaskFor = new Set<string>(openDataTask as Set<string>);
@@ -153,6 +153,7 @@ export async function confirmData(_p: State, f: FormData): Promise<State> {
       if (!miss.length) {
         await tx.case.update({ where: { code: e.caseCode }, data: { dataConfirmed: true, confirmedAt: new Date(), confirmedById: u.id } });
         await tx.entitlement.updateMany({ where: { lineId: { in: lineIds }, needsConfirm: true, confirmedAt: null }, data: { confirmedAt: new Date(), confirmedById: u.id, confirmNote: note || "تم التأكيد" } });
+        await tx.decisionLine.updateMany({ where: { id: { in: lineIds }, confirmCall: true }, data: { confirmCall: false } }); // اتأكدت بالمكالمة
       }
       await tx.task.updateMany({ where: { kind: "confirm", caseCode: e.caseCode, status: "new" }, data: { status: "in_progress", startedAt: new Date() } });
       await logOp(tx, u.id, AUTO_OPS.confirm, { caseCode: e.caseCode, result: `${e.serviceName}: ${miss.length ? `تم الرد · ناقص ${miss.join("، ")}` : "اكتملت البيانات"}${also.length ? ` (+${also.length} خدمة بنفس البيانات)` : ""}`, notes: note, ref: id });

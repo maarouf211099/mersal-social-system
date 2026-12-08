@@ -15,7 +15,7 @@ export const ENT_INCLUDE = {
 
 /** الشهر اللي فات لنفس الخدمة: بيانات أخف (للمرحلة بس) */
 const PREV_INCLUDE = {
-  line: { select: { recvMethod: true, recvName: true, recvPhone: true, recvIdNo: true, recvBranch: true, idExpiry: true, residencyStatus: true, residencyExpiry: true, service: { select: { kind: true, needsFollow: true, name: true } } } },
+  line: { select: { recvMethod: true, recvName: true, recvPhone: true, recvIdNo: true, recvBranch: true, idExpiry: true, residencyStatus: true, residencyExpiry: true, confirmCall: true, service: { select: { kind: true, needsFollow: true, name: true } } } },
   case: { select: { phone: true } },
   transfer: true,
   refunds: { select: { amount: true, settlement: true } },
@@ -37,7 +37,7 @@ type Core = Omit<PrevRaw, "line" | "case"> & { line: { service: { kind: string; 
 
 /** المرحلة وباقي الحسابات (مشتركة بين الاستحقاق والشهر اللي فات) */
 function compute(raw: Core, prevResolved: boolean | null, followDays: number) {
-  const recvCase = { ...raw.case, ...pickRecv(raw.line as never) } as { phone: string; recvPhone: string; recvName: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string };
+  const recvCase = { ...raw.case, ...pickRecv(raw.line as never), confirmCall: !!(raw.line as { confirmCall?: boolean }).confirmCall } as { confirmCall: boolean; phone: string; recvPhone: string; recvName: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string };
   const kind = raw.line.service.kind as Kind;
   const amountN = Number(raw.amount);
   const refundTotal = raw.refunds.reduce((s, r) => s + Number(r.amount), 0);

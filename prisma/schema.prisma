@@ -193,6 +193,7 @@ model DecisionLine {
   idExpiry        String @default("")
   residencyStatus String @default("")
   residencyExpiry String @default("")
+  confirmCall     Boolean @default(false) // اختيار وقت تسجيل القرار: الحالة تنزل «استكمال البيانات» لمكالمة تأكيد حتى لو بياناتها موجودة
   decision     Decision      @relation(fields: [decisionId], references: [id])
   service      Service       @relation(fields: [serviceId], references: [id])
   entitlements Entitlement[]

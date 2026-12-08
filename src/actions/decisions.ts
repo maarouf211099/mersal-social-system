@@ -30,6 +30,7 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
     type St = (typeof STATUSES)[number];
     const lineSt = f.getAll("lineStatus").map((v) => String(v) as St);
     const renewOf = str(f, "renewOf");
+    const confirmCall = str(f, "confirmCall") === "1"; // الحالة تنزل «استكمال البيانات» لمكالمة تأكيد (البيانات بتفضل زي ما هي)
     if (!code) fail("اكتب كود الحالة.");
     if (!issue) fail("اختار تاريخ القرار.");
     const existing = await prisma.case.findUnique({ where: { code } });
@@ -83,7 +84,7 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
       const d = await tx.decision.create({
         data: { no, caseCode: code, issueDate: issue!, donor: str(f, "donor"), text: str(f, "text"), overrideNote: override, renewOfId: renewOf || null, createdById: u.id,
           status, ...(status !== "active" ? { stopReason, stoppedAt: new Date(), stoppedById: u.id } : {}),
-          lines: { create: lines.map((l, i) => ({ ...recvOf[i], caseCode: code, serviceId: l.svc.id, amount: l.amount, months: l.months, startMonth: l.start, endMonth: l.end, mismatchNote: l.note, beneficiary: l.beneficiary,
+          lines: { create: lines.map((l, i) => ({ ...recvOf[i], confirmCall: confirmCall && l.status === "active", caseCode: code, serviceId: l.svc.id, amount: l.amount, months: l.months, startMonth: l.start, endMonth: l.end, mismatchNote: l.note, beneficiary: l.beneficiary,
             status: l.status, ...(l.status !== "active" ? { stoppedAt: new Date(), stoppedById: u.id, stopReason: stopReason || DEC_STATUS_LABELS[l.status] } : {}) })) } },
       });
       if (renewOf) await tx.decision.update({ where: { id: renewOf }, data: { renewalStatus: "renewed", renewalAt: new Date(), renewalById: u.id, renewalNote: `قرار التجديد ${no}` } });

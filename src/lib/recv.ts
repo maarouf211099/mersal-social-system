@@ -9,7 +9,10 @@ export type Recv = Record<RecvKey, string>;
 export const pickRecv = (x: Partial<Record<RecvKey, string | null>> | null | undefined): Recv =>
   Object.fromEntries(RECV_KEYS.map((k) => [k, String(x?.[k] ?? "")])) as Recv;
 
-type RecvCase = { phone: string; recvPhone?: string; recvName: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string };
+/** بيظهر في «الناقص» لما القرار يتسجل باختيار «تنزل استكمال البيانات» — بيتشال بعد مكالمة التأكيد */
+export const CONFIRM_CALL = "مكالمة تأكيد البيانات";
+
+type RecvCase = { phone: string; recvPhone?: string; confirmCall?: boolean; recvName: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string };
 export type RecvKind = "financial" | "card" | "in_kind" | "service";
 
 /** البيانات الأساسية المطلوبة حسب نوع الخدمة (أي حاجة تانية اختيارية ومش بتخلي الخدمة ناقصة) */
@@ -29,6 +32,7 @@ export const RECV_REQUIRED: Record<RecvKind, string[]> = {
  */
 export function recvMissing(c: RecvCase, kind: RecvKind | string = "financial"): string[] {
   const out: string[] = [];
+  if (c.confirmCall) out.push(CONFIRM_CALL);
   if (!c.phone.trim() && !(c.recvPhone ?? "").trim()) out.push("رقم الهاتف");
   if (kind === "card") return out;
   if (!c.recvName.trim()) out.push("اسم المستلم");
@@ -42,6 +46,7 @@ export function recvMissing(c: RecvCase, kind: RecvKind | string = "financial"):
 /** شرط Prisma لخدمة ناقص فيها حاجة أساسية غير الهاتف (حسب نوع الخدمة) */
 export const RECV_LINE_MISSING_WHERE = {
   OR: [
+    { confirmCall: true },
     { service: { kind: "financial" as const }, OR: [{ recvName: "" }, { recvIdNo: "" }, { residencyStatus: "" }, { residencyStatus: { in: RESIDENCY_WITH_EXPIRY }, residencyExpiry: "" }] },
     { service: { kind: { in: ["in_kind" as const, "service" as const] } }, recvName: "" },
   ],

@@ -545,6 +545,9 @@ details.pop .pop-body .stack { gap: 10px; }
 .recv-line { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px 14px; margin: 0 0 12px; background: var(--bg-2); }
 .line-dates { display: grid; grid-template-columns: repeat(3, minmax(130px, 1fr)) minmax(220px, 2fr); gap: 10px 12px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line-2); }
 @media (max-width: 720px) { .line-dates { grid-template-columns: 1fr 1fr; } .line-dates .grow { grid-column: 1 / -1; } }
+.confirm-choice { border: 1px solid var(--brand-200); border-radius: 12px; padding: 10px 14px 12px; margin: 0 0 14px; background: var(--brand-50); display: grid; gap: 8px; }
+.confirm-choice legend { padding: 0 6px; font-weight: 700; }
+.confirm-choice .check { align-items: baseline; flex-wrap: wrap; }
 .recv-line legend { padding: 0 6px; font-weight: 700; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .recv-block + .recv-block { border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 12px; }
 .recv-block .recv-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }

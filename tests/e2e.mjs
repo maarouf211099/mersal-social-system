@@ -195,6 +195,8 @@ ok((await (await ctx.browser().newContext()).request.get(BASE + href)).status() 
 // خدمة سكن (تغطية) + كارت لنفس الحالة المؤكدة
 await go("/decisions/new?code=5001");
 await p.getByLabel("تاريخ القرار").fill(prevDay5);
+ok(await p.locator('input[name="confirmCall"][value="1"]').isChecked(), "قرار لحالة مسجلة: اختيار «تنزل استكمال البيانات» ظاهر");
+await p.locator('input[name="confirmCall"][value="0"]').check(); // البيانات مؤكدة
 const svcVal = async (name) => p.locator('select[name="svc"] option', { hasText: name }).first().getAttribute("value");
 await p.locator('select[name="svc"]').selectOption(await svcVal("سكن / دار رعاية"));
 await p.locator('input[name="amount"]').fill("2500"); await p.locator('input[name="months"]').fill("3");
@@ -219,6 +221,7 @@ await p.locator("td.stage-cell a[href^='/cycle/c']").first().click(); await p.wa
 await p.locator("summary", { hasText: "إعادة إرسال الكارت" }).click();
 await p.locator('details[open] input[name="reason"]').fill("الكارت لم يُشحن");
 ok((await submit("إعادة الإرسال")).includes("تمت إعادة إرسال الكارت"), "إعادة إرسال الكارت");
+
 
 // ── موظف بدور «موظف» لا يقدر يسجل تحويل ولا يفتح الإدارة
 await go("/admin/users");
@@ -445,6 +448,22 @@ ok((await submit("تأكيد الحذف")).includes("اتحذف"), "حذف مس�
 await s3.goto(BASE + "/my"); await s3.waitForURL(/login/, { timeout: 15000 }).catch(() => {});
 ok(s3.url().includes("/login"), "المستخدم المحذوف اتسجل خروجه ومايقدرش يكمل");
 await c3.close();
+
+// ── قرار جديد لحالة مسجلة باختيار «تنزل استكمال البيانات»: البيانات بتفضل، والحالة بتستنى مكالمة تأكيد
+await go("/decisions/new?code=5001");
+await p.getByLabel("تاريخ القرار").fill(prevDay5);
+await p.locator('select[name="svc"]').selectOption(await svcVal("فوط صحية"));
+await p.locator('input[name="amount"]').fill("0"); await p.locator('input[name="months"]').fill("3");
+await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5001\?saved/);
+await go(`/cycle?m=${month}`);
+await p.getByRole("button", { name: /^توليد استحقاقات/ }).click(); await p.waitForSelector(".alert.ok"); await p.waitForLoadState("networkidle");
+await go(`/data?m=${month}`);
+ok((await p.locator("tr", { hasText: "5001" }).allInnerTexts()).join(" ").includes("مكالمة تأكيد البيانات"), "الحالة نزلت «استكمال البيانات» لمكالمة تأكيد رغم إن بياناتها موجودة");
+await go(`/cycle?m=${month}&kind=in_kind`);
+await p.locator("tr", { hasText: "5001" }).locator("td.stage-cell a").first().click(); await p.waitForURL(/\/cycle\/c/); await p.waitForLoadState("networkidle");
+ok((await p.getByLabel("اسم المستلم").inputValue()) === "مستلم اختبار", "البيانات القديمة فضلت زي ما هي");
+await p.getByLabel("نتيجة المكالمة *").selectOption("confirmed");
+ok((await submit("حفظ النتيجة")).includes("اكتملت بيانات الاستلام"), "مكالمة التأكيد بتطلّع الخدمة من «استكمال البيانات»");
 
 ok(errors.length === 0, `أخطاء المتصفح: ${errors.length ? errors.join(" | ") : "لا يوجد"}`);
 await browser.close();

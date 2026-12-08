@@ -28,7 +28,7 @@ type Row = {
   holdApprovedAt: Date | null; sentAt: Date | null; legacySent: boolean; followResult: string; stuckReason: string; stoppedAt: Date | null; stoppedReason: string;
   settledHow: string | null; deferredAt: Date | null; notPaidReason: string; sentById: string | null; confirmedById: string | null; createdAt: Date;
   trUserId: string | null; trCreatedAt: Date | null; lastAttemptAt: Date | null; attemptUsers: string[]; decisionStatus: string;
-  recvMethod: string; recvName: string; recvPhone: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string;
+  recvMethod: string; recvName: string; recvPhone: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string; confirmCall: boolean;
   kind: string; needsFollow: boolean; serviceName: string; serviceId: string; caseName: string; casePhone: string;
   trAmount: number | null; trDate: Date | null; refundTotal: number; unanswered: number;
 };
@@ -39,7 +39,7 @@ const SELECT = Prisma.sql`
     e."notPaidReason", e."sentById", e."confirmedById", e."createdAt", t."userId" AS "trUserId", t."createdAt" AS "trCreatedAt", d.status::text AS "decisionStatus",
     (SELECT MAX(a."createdAt") FROM "ContactAttempt" a WHERE a."entitlementId" = e.id AND a.kind = 'follow' AND a.voided = false) AS "lastAttemptAt",
     ARRAY(SELECT DISTINCT a."userId" FROM "ContactAttempt" a WHERE a."entitlementId" = e.id AND a.kind = 'follow' AND a.voided = false AND a."userId" IS NOT NULL) AS "attemptUsers",
-    l."recvMethod", l."recvName", l."recvPhone", l."recvIdNo", l."residencyStatus", l."residencyExpiry",
+    l."recvMethod", l."recvName", l."recvPhone", l."recvIdNo", l."residencyStatus", l."residencyExpiry", l."confirmCall",
     s.kind::text AS kind, s."needsFollow", s.name AS "serviceName", s.id AS "serviceId", c.name AS "caseName", c.phone AS "casePhone",
     t.amount::float8 AS "trAmount", t.date AS "trDate",
     COALESCE((SELECT SUM(r.amount)::float8 FROM "Refund" r WHERE r."entitlementId" = e.id), 0) AS "refundTotal",
@@ -53,7 +53,7 @@ const SELECT = Prisma.sql`
 
 function calc(r: Row, followDays: number) {
   const kind = r.kind as Kind;
-  const recv = { phone: r.casePhone, recvPhone: r.recvPhone, recvName: r.recvName, recvIdNo: r.recvIdNo, residencyStatus: r.residencyStatus, residencyExpiry: r.residencyExpiry };
+  const recv = { phone: r.casePhone, recvPhone: r.recvPhone, recvName: r.recvName, recvIdNo: r.recvIdNo, residencyStatus: r.residencyStatus, residencyExpiry: r.residencyExpiry, confirmCall: r.confirmCall };
   const missing = recvMissing(recv, kind);
   const transfer = r.trAmount != null && r.trDate ? { amount: r.trAmount, date: r.trDate } : null;
   const stage = stageOf({
