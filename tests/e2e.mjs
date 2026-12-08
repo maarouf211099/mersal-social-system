@@ -474,7 +474,7 @@ await p.getByRole("button", { name: /^توليد استحقاقات/ }).click();
 await go(`/data?m=${month}`);
 ok((await p.locator("tr", { hasText: "5001" }).allInnerTexts()).join(" ").includes("مكالمة تأكيد البيانات"), "الحالة نزلت «استكمال البيانات» لمكالمة تأكيد رغم إن بياناتها موجودة");
 await go(`/cycle?m=${month}&kind=in_kind`);
-await p.locator("tr", { hasText: "5001" }).locator("td.stage-cell a").first().click(); await p.waitForURL(/\/cycle\/c/); await p.waitForLoadState("networkidle");
+await p.locator("tr", { hasText: "5001" }).filter({ hasText: "فوط صحية" }).locator("td.stage-cell a").first().click(); await p.waitForURL(/\/cycle\/c/); await p.waitForLoadState("networkidle");
 ok((await p.getByLabel("اسم المستلم").inputValue()) === "مستلم اختبار", "البيانات القديمة فضلت زي ما هي");
 await p.getByLabel("نتيجة المكالمة *").selectOption("confirmed");
 ok((await submit("حفظ النتيجة")).includes("اكتملت بيانات الاستلام"), "مكالمة التأكيد بتطلّع الخدمة من «استكمال البيانات»");
