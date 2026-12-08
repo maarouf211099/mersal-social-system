@@ -18,7 +18,7 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
   const u = await requirePageUser();
   const sp = await searchParams;
   const m = monthOf(sp), view = one(sp.view) || "soon";
-  const PER = 200;
+  const PER = 100;
   // القوائم كـ ids (استعلام مجمّع)، والتفاصيل بتتحمّل للصفحة المعروضة بس
   const [{ ids, endOf, renewLead, cm }, names] = await Promise.all([renewalLists(m), userNames()]);
   const st = { renewLead };

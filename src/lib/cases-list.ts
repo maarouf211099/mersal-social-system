@@ -67,9 +67,30 @@ export function caseWhere(f: CaseFilter) {
 export const caseInclude = (lineWhere: Prisma.DecisionLineWhereInput | undefined) => ({
   decisions: {
     include: { lines: { where: lineWhere, include: { service: { select: { name: true, kind: true } } }, orderBy: { endMonth: "desc" as const } } },
-    orderBy: { issueDate: "desc" as const },
+    // القرارات جوه الحالة: الأقدم الأول (بتاريخ القرار، وبعدين بترتيب التسجيل)
+    orderBy: [{ issueDate: "asc" as const }, { createdAt: "asc" as const }],
   },
 }) satisfies Prisma.CaseInclude;
+
+/** ترتيب الحالات بتاريخ القرار من الأقدم للأحدث: الحالة مكانها بآخر قرار اتسجل لها (اللي بيطابق الفلاتر)،
+ *  ونفس التاريخ ← اللي اتسجل الأول يظهر الأول. الحالات اللي مالهاش قرارات في الآخر */
+export async function orderedCaseCodes(where: Prisma.CaseWhereInput, lineWhere?: Prisma.DecisionLineWhereInput) {
+  const rows = await prisma.case.findMany({
+    where,
+    select: { code: true, decisions: { where: lineWhere ? { lines: { some: lineWhere } } : undefined, select: { issueDate: true, createdAt: true }, orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }], take: 1 } },
+  });
+  const key = (r: (typeof rows)[number]) => r.decisions[0] ? [r.decisions[0].issueDate.getTime(), r.decisions[0].createdAt.getTime()] : [Infinity, Infinity];
+  return rows
+    .map((r) => ({ code: r.code, k: key(r) }))
+    .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.code.localeCompare(b.code, "en", { numeric: true }))
+    .map((r) => r.code);
+}
+
+/** الحالات بنفس ترتيب الأكواد */
+export const inOrder = <T extends { code: string }>(codes: string[], rows: T[]) => {
+  const at = new Map(codes.map((c, i) => [c, i]));
+  return rows.sort((a, b) => at.get(a.code)! - at.get(b.code)!);
+};
 
 /** ملخص الصرف لكل حالة ولكل خدمة */
 export async function paySummary(codes: string[]) {
@@ -99,7 +120,8 @@ export const lineStatus = (status: keyof typeof DEC_STATUS_LABELS, end: string, 
 /** شيت Excel شامل: صف لكل خدمة في كل قرار، ومعاه كل بيانات الحالة (حتى اللي مش ظاهرة في الشاشة) */
 export async function casesSheet(f: CaseFilter) {
   const { where, lineWhere, hasLineFilter, cm } = caseWhere(f);
-  const cases = await prisma.case.findMany({ where, orderBy: { code: "asc" }, include: caseInclude(hasLineFilter ? lineWhere : undefined) });
+  const codes = await orderedCaseCodes(where, hasLineFilter ? lineWhere : undefined);
+  const cases = inOrder(codes, await prisma.case.findMany({ where: { code: { in: codes } }, include: caseInclude(hasLineFilter ? lineWhere : undefined) }));
   const { byCase, byLine } = await paySummary(cases.map((c) => c.code));
   const heads = [
     "الكود", "الاسم", "النوع", "تاريخ الميلاد", "السن", "الجنسية", "الديانة", "عدد الأفراد", "المحافظة", "المنطقة", "العنوان", "الهاتف", "هاتف بديل", "رقم المفوضية", "وصف الحالة", "ملاحظات الحالة",

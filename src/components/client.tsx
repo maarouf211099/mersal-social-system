@@ -1,21 +1,22 @@
 "use client";
 // مكوّنات صغيرة تفاعلية: اختيار الشهر، تحديد الكل، تأكيد قبل التنفيذ
-import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useSearchParams, usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 export function MonthSelect({ value, options }: { value: string; options: { v: string; l: string }[] }) {
-  const router = useRouter(); const sp = useSearchParams(); const path = usePathname();
-  // الاختيار بيفضل ظاهر فوراً لحد ما بيانات الشهر توصل (من غير ما يرجع للشهر القديم)
+  const sp = useSearchParams(); const path = usePathname();
+  // الاختيار بيفضل ظاهر فوراً لحد ما صفحة الشهر توصل.
+  // تنقّل عادي للصفحة (زي باقي الفلاتر): router.push من غير prefetch كان أحياناً ما بيكمّلش ويفضل «جارٍ التحميل» للأبد
   const [cur, setCur] = useState(value);
-  const [pending, start] = useTransition();
   useEffect(() => setCur(value), [value]);
+  const pending = cur !== value;
   return (
     <label className={`field month-select${pending ? " is-loading" : ""}`} style={{ minWidth: 170 }}><span>الشهر{pending && <small className="muted"> · جارٍ التحميل…</small>}</span>
       <select value={cur} aria-busy={pending} onChange={(e) => {
-        const v = e.target.value; setCur(v);
+        const v = e.target.value; if (v === cur) return; setCur(v);
         const q = new URLSearchParams(sp.toString()); q.set("m", v); q.delete("page");
-        start(() => router.push(`${path}?${q}`));
+        window.location.assign(`${path}?${q}`);
       }}>
         {options.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
       </select>

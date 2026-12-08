@@ -7,7 +7,7 @@ import { fmtMonth, monthOptions } from "@/lib/months";
 import { age, money } from "@/lib/format";
 import { recvMissing } from "@/lib/recv";
 import { RES_EXP_OPTIONS } from "@/lib/residency";
-import { caseInclude, caseWhere, lineStatus, NONE, paySummary, readCaseFilter } from "@/lib/cases-list";
+import { caseInclude, caseWhere, inOrder, lineStatus, NONE, orderedCaseCodes, paySummary, readCaseFilter } from "@/lib/cases-list";
 import { one, qs, type SP } from "@/lib/page";
 import { Badge, PageHead } from "@/components/ui";
 import { AutoSubmitSelect, SelectAll } from "@/components/client";
@@ -26,11 +26,14 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
   const { q, gov, nat, data, status, svc, donation, start, end, res, recv, from, to, resexp } = f;
   const page = Math.max(1, Number(one(sp.page)) || 1);
   const { where, lineWhere, hasLineFilter, cm } = caseWhere(f);
-  const [total, rows, services] = await Promise.all([
-    prisma.case.count({ where }),
-    prisma.case.findMany({ where, skip: (page - 1) * PER, take: PER, orderBy: { code: "asc" }, include: caseInclude(hasLineFilter ? lineWhere : undefined) }),
+  // الترتيب: بتاريخ القرار من الأقدم للأحدث (ونفس التاريخ ← اللي اتسجل الأول)
+  const [codes, services] = await Promise.all([
+    orderedCaseCodes(where, hasLineFilter ? lineWhere : undefined),
     prisma.service.findMany({ orderBy: { sort: "asc" }, select: { id: true, name: true } }),
   ]);
+  const total = codes.length;
+  const pageCodes = codes.slice((page - 1) * PER, page * PER);
+  const rows = inOrder(pageCodes, await prisma.case.findMany({ where: { code: { in: pageCodes } }, include: caseInclude(hasLineFilter ? lineWhere : undefined) }));
   const { byCase } = await paySummary(rows.map((c) => c.code));
   const pages = Math.ceil(total / PER);
   const filt = Object.fromEntries(Object.entries(f).filter(([, v]) => v)) as Record<string, string>;
@@ -39,7 +42,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
 
   return (
     <>
-      <PageHead title="الحالات والقرارات" sub="البيانات الأساسية وبيانات الاستلام وكل قرار بخدمته ونصه وبدايته ونهايته وملخص الصرف">
+      <PageHead title="الحالات والقرارات" sub="البيانات الأساسية وبيانات الاستلام وكل قرار بخدمته ونصه وبدايته ونهايته وملخص الصرف · مرتبة بتاريخ القرار من الأقدم للأحدث">
       </PageHead>
       <CasesTabs current="cases" />
       <form className="toolbar filters">
