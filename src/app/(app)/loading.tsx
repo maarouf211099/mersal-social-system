@@ -1,3 +1,5 @@
+import { StuckReload } from "@/components/StuckReload";
+
 /** هيكل تحميل يظهر فوراً أثناء التنقل بين الصفحات */
 export default function Loading() {
   return (
@@ -7,6 +9,7 @@ export default function Loading() {
       <div className="skel" style={{ height: 40, marginTop: 10 }} />
       <div className="skel" style={{ height: 76 }} />
       <div className="skel" style={{ height: 320 }} />
+      <StuckReload />
     </div>
   );
 }

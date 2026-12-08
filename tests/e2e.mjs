@@ -459,6 +459,7 @@ await p.getByLabel("تاريخ القرار").fill(prevDay5);
 await p.locator('select[name="svc"]').selectOption(await svcVal("أثاث"));
 await p.locator('input[name="amount"]').fill("0"); await p.locator('input[name="months"]').fill("1");
 await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5001\?saved/); await p.waitForLoadState("networkidle");
+await p.waitForSelector(".skel-page", { state: "detached", timeout: 30000 }); // لو التنقل علّق، الصفحة بتعيد التحميل لوحدها
 const body5001 = await p.locator("main").innerText();
 ok(body5001.includes("منطقة من فورم القرار") && body5001.includes("مستلم من فورم القرار"), "تعديل بيانات الحالة والاستلام من فورم القرار");
 
