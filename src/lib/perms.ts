@@ -3,13 +3,13 @@ import type { Role } from "@prisma/client";
 
 export type Perm =
   | "case" | "decision" | "decision.stop" | "decision.override" | "generate" | "confirm" | "send" | "transfer"
-  | "follow" | "refund" | "approve" | "assign" | "return" | "renewal" | "op" | "task" | "close" | "admin";
+  | "follow" | "refund" | "approve" | "assign" | "return" | "renewal" | "op" | "task" | "close" | "inkind" | "inkind.review" | "admin";
 
 const PERMS: Record<Role, Perm[] | "*"> = {
   admin: "*",
-  supervisor: ["case", "decision", "decision.stop", "decision.override", "generate", "confirm", "send", "transfer", "follow", "refund", "approve", "assign", "return", "renewal", "op", "task", "close"],
-  finance: ["case", "generate", "confirm", "send", "transfer", "follow", "refund", "op", "task", "renewal"],
-  staff: ["case", "decision", "generate", "confirm", "send", "follow", "op", "task", "renewal"],
+  supervisor: ["case", "decision", "decision.stop", "decision.override", "generate", "confirm", "send", "transfer", "follow", "refund", "approve", "assign", "return", "renewal", "op", "task", "close", "inkind", "inkind.review"],
+  finance: ["case", "generate", "confirm", "send", "transfer", "follow", "refund", "op", "task", "renewal", "inkind"],
+  staff: ["case", "decision", "generate", "confirm", "send", "follow", "op", "task", "renewal", "inkind"],
   viewer: [],
 };
 
@@ -32,6 +32,8 @@ export const ACTION_LABELS: [Perm, string][] = [
   ["return", "إرجاع للتصحيح"],
   ["task", "إضافة مهام"],
   ["op", "تسجيل عمليات يدوية"],
+  ["inkind", "العيني: تسجيل الطلبات ومراحل التبرع والشراء"],
+  ["inkind.review", "العيني: مراجعة إرجاع بند اتنفذ شراؤه للتبرعات"],
 ];
 
 /** الصفحات اللي ممكن تتقفل عن موظف (لوحة المتابعة ومهامي وحسابي مفتوحين للكل) */
@@ -41,6 +43,7 @@ export const PAGES: { key: string; label: string; paths: string[] }[] = [
   { key: "cycle", label: "دورة الصرف", paths: ["/cycle"] },
   { key: "follow", label: "المتابعة", paths: ["/follow"] },
   { key: "closing", label: "قائمة الغلق", paths: ["/closing"] },
+  { key: "inkind", label: "العيني (الماستر والتبرعات والشراء وتقاريره)", paths: ["/inkind"] },
   { key: "refunds", label: "الاستردادات", paths: ["/refunds"] },
   { key: "renewal", label: "التجديد والانتهاء", paths: ["/renewal"] },
   { key: "tasks", label: "توزيع المهام", paths: ["/tasks"] },

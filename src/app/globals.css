@@ -555,3 +555,12 @@ details.pop .pop-body .stack { gap: 10px; }
 .recv-block .recv-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .case-info .ci-recv { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--brand-200); padding-top: 8px; }
 .case-info .ci-recv-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+
+/* العيني: خطوات الدورة */
+.ik-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ik-steps li { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; padding: 8px 12px; border-radius: 10px; background: var(--bg-3); color: var(--muted); }
+.ik-steps li b { font-weight: 600; }
+.ik-steps li.done { background: var(--ok-bg); color: var(--ok); }
+.ik-steps li.cur { background: var(--info-bg); color: var(--info); box-shadow: inset 0 0 0 1.5px currentColor; }
+tr.total-row td { background: var(--bg-3); font-weight: 600; }
+.ik-warn { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); font-weight: 600; }

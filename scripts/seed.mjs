@@ -33,6 +33,12 @@ OP_TYPES.push(
   { name: "تصحيح بيانات مالية", team: "ملف المالي", weight: 0.5, scope: "case", auto: true },
   { name: "تأجيل صرف للشهر القادم", team: "عام", weight: 0.2, scope: "case", auto: true },
   { name: "عدم تسليم هذا الشهر", team: "عام", weight: 0.2, scope: "case", auto: true },
+  // العيني (مستقل عن دورة الصرف)
+  { name: "تسجيل طلب عيني", team: "ملف العيني", weight: 1, scope: "general", auto: false },
+  { name: "تخصيص تبرع عيني", team: "ملف العيني", weight: 1, scope: "case", auto: true },
+  { name: "توجيه تبرع عيني للحالة مع الحركة", team: "ملف العيني", weight: 1, scope: "case", auto: true },
+  { name: "تأكيد استلام خدمة عينية", team: "ملف العيني", weight: 0.5, scope: "case", auto: true },
+  { name: "استلام طلب شراء وإرساله للحركة", team: "ملف العيني", weight: 1, scope: "case", auto: true },
 );
 
 let i = 0;

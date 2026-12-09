@@ -1,0 +1,195 @@
+"use server";
+
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { can } from "@/lib/perms";
+import { dateOf, fail, num, run, str, strs, type State } from "@/lib/action";
+import { logAudit, logOp } from "@/lib/ops";
+import { getSettings } from "@/lib/settings";
+import { createInKindRequest, catOf, qtyOf, costOf, event } from "@/lib/inkind-write";
+import { DON_STAGES, PUR_STAGES, INKIND_OPS, DON_SHORT, PUR_SHORT, type InKindSrc } from "@/lib/inkind-const";
+
+type Tx = Prisma.TransactionClient;
+type Item = Prisma.InKindItemGetPayload<object>;
+
+const DON_NEXT: Record<string, { stage: string; action: string; at: "allocAt" | "donDispAt" | "receivedAt" }> = {
+  pending: { stage: "allocated", action: "allocate", at: "allocAt" },
+  allocated: { stage: "dispatched", action: "don_dispatch", at: "donDispAt" },
+  dispatched: { stage: "received", action: "receive", at: "receivedAt" },
+};
+const PUR_NEXT: Record<string, { stage: string; action: string; at: "orderAt" | "purDispAt" | "receivedAt" }> = {
+  pending: { stage: "ordered", action: "order", at: "orderAt" },
+  ordered: { stage: "dispatched", action: "pur_dispatch", at: "purDispAt" },
+  dispatched: { stage: "received", action: "receive", at: "receivedAt" },
+};
+
+/** العملية التلقائية (للإنتاجية) — الكود المش مسجل بيروح في extCode */
+async function op(tx: Tx, userId: string, type: string, it: Item, date: Date, result: string) {
+  const known = await tx.case.findUnique({ where: { code: it.caseCode }, select: { code: true } });
+  const o = await logOp(tx, userId, type, { caseCode: known ? it.caseCode : null, date, result, ref: `عيني #${it.no}` });
+  if (!known) await tx.operation.update({ where: { id: o.id }, data: { extCode: it.caseCode, caseName: it.caseName } });
+}
+
+const dateIn = (f: FormData) => { const d = dateOf(str(f, "date")); if (str(f, "date") && !d) fail("التاريخ مش مظبوط."); if (d && d.getTime() > Date.now() + 864e5) fail("التاريخ في المستقبل."); return d ?? new Date(); };
+const idsOf = (f: FormData) => { const ids = [...new Set([...strs(f, "ids"), ...strs(f, "id")])]; if (!ids.length) fail("اختار بند واحد على الأقل."); return ids; };
+
+/** الخطوة الجاية في الدورة اللي البند فيها (تبرع أو شراء) — لبند واحد أو المحدد */
+export async function advanceInKind(_p: State, f: FormData): Promise<State> {
+  return run("inkind", async (u) => {
+    const ids = idsOf(f), date = dateIn(f), note = str(f, "note"), donor = str(f, "donor"), ref = str(f, "ref"), cost = costOf(f);
+    const want = str(f, "stage"); // المرحلة المطلوبة (عشان التحديد الجماعي مايقفزش مرحلتين)
+    const items = await prisma.inKindItem.findMany({ where: { id: { in: ids } } });
+    let n = 0;
+    const skipped: string[] = [];
+    await prisma.$transaction(async (tx) => {
+      for (const it of items) {
+        if (it.status !== "open") { skipped.push(`#${it.no}`); continue; }
+        const map = it.source === "purchase" ? PUR_NEXT : DON_NEXT;
+        const cur = it.source === "purchase" ? it.purStage : it.donStage;
+        const nx = map[cur];
+        if (!nx || (want && nx.stage !== want)) { skipped.push(`#${it.no}`); continue; }
+        const data: Prisma.InKindItemUpdateInput = {
+          [it.source === "purchase" ? "purStage" : "donStage"]: nx.stage, [nx.at]: date,
+          ...(nx.stage === "received" ? { status: "received" } : {}),
+          ...(donor && it.source === "donation" ? { donor } : {}),
+          ...(ref && it.source === "purchase" ? { purchaseRef: ref } : {}),
+          ...(cost !== undefined ? { cost } : {}),
+        };
+        await tx.inKindItem.update({ where: { id: it.id }, data });
+        await event(tx, it, u.id, nx.action, it.source, nx.stage, date, note, { donor: donor || undefined, ref: ref || undefined, cost });
+        await op(tx, u.id, INKIND_OPS[nx.action as keyof typeof INKIND_OPS], it, date, `${it.item}${it.qty > 1 ? ` × ${it.qty}` : ""}${note ? ` — ${note}` : ""}`);
+        n++;
+      }
+      if (n) await logAudit(tx, u.id, "inkind_advance", items.map((i) => i.caseCode).slice(0, 20).join(","), { ids, stage: want, n });
+    }, { timeout: 60_000 });
+    if (!n) fail(`مفيش بند اتنقل — البنود المحددة مش في المرحلة اللي قبلها${skipped.length ? ` (${skipped.slice(0, 8).join("، ")})` : ""}.`);
+    return `تم تسجيل المرحلة لـ${n} بند${skipped.length ? ` · اتخطّى ${skipped.length} (مش في نفس المرحلة)` : ""}.`;
+  });
+}
+
+/** رجوع خطوة (تصحيح غلطة) — إعادة فتح بند اتسلم محتاجة صلاحية المراجعة */
+export async function stepBackInKind(_p: State, f: FormData): Promise<State> {
+  return run("inkind", async (u) => {
+    const id = str(f, "id"), note = str(f, "note");
+    if (!note) fail("اكتب سبب الرجوع.");
+    const it = await prisma.inKindItem.findUniqueOrThrow({ where: { id } });
+    if (it.status === "cancelled") fail("البند ملغي — أعد فتحه الأول.");
+    if (it.status === "received" && !can(u, "inkind.review")) fail("إعادة فتح بند اتسلم محتاجة صلاحية المراجعة (مشرف).");
+    const stages: readonly string[] = it.source === "purchase" ? PUR_STAGES : DON_STAGES;
+    const cur = it.source === "purchase" ? it.purStage : it.donStage;
+    const i = stages.indexOf(cur);
+    if (i <= 0) fail("البند في أول مرحلة.");
+    const prev = stages[i - 1];
+    const clear = it.source === "purchase" ? (["orderAt", "purDispAt", "receivedAt"] as const)[i - 1] : (["allocAt", "donDispAt", "receivedAt"] as const)[i - 1];
+    await prisma.$transaction(async (tx) => {
+      await tx.inKindItem.update({ where: { id }, data: { [it.source === "purchase" ? "purStage" : "donStage"]: prev, [clear]: null, ...(it.status === "received" ? { status: "open" } : {}) } });
+      await event(tx, it, u.id, "back", it.source, prev, new Date(), note, { from: cur });
+      await logAudit(tx, u.id, "inkind_back", it.caseCode, { no: it.no, from: cur, to: prev, note });
+    });
+    return `البند رجع لـ«${(it.source === "purchase" ? PUR_SHORT : DON_SHORT)[prev as never]}».`;
+  });
+}
+
+/** تحويل يدوي لدورة الشراء — بنود القرارات بس (الطلبات بدون قرار تبرعات بس) */
+export async function toPurchase(_p: State, f: FormData): Promise<State> {
+  return run("inkind", async (u) => {
+    const ids = idsOf(f), note = str(f, "note");
+    const items = await prisma.inKindItem.findMany({ where: { id: { in: ids } } });
+    const ok = items.filter((it) => it.status === "open" && it.source === "donation" && !it.noDecision && ["pending", "allocated"].includes(it.donStage));
+    if (!ok.length) fail(items.some((i) => i.noDecision) ? "الطلبات اللي من غير قرار بتتوفر بالتبرعات بس — مابتتحولش للشراء." : "البنود المحددة مينفعش تتحول (لازم تكون في التبرعات وقبل استلام التبرع).");
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      for (const it of ok) {
+        await tx.inKindItem.update({ where: { id: it.id }, data: { source: "purchase", purStage: "pending", toPurchaseAt: now, autoPurchase: false } });
+        await event(tx, it, u.id, "to_purchase", "purchase", "pending", now, note, { donStage: it.donStage });
+      }
+      await logAudit(tx, u.id, "inkind_to_purchase", ok.map((i) => i.caseCode).slice(0, 20).join(","), { n: ok.length, note });
+    });
+    return `اتحول ${ok.length} بند لدورة الشراء${ok.length < items.length ? ` · ${items.length - ok.length} ماينفعش يتحول` : ""}.`;
+  });
+}
+
+/** إرجاع من الشراء للتبرعات: بيرجع لمرحلة التبرع اللي كان فيها ومدة تخصيص جديدة.
+ *  لو الشراء اتنفذ (اتعمل طلب شراء أو بعده) → لازم مراجعة (صلاحية + سبب المراجعة) */
+export async function toDonation(_p: State, f: FormData): Promise<State> {
+  return run("inkind", async (u) => {
+    const id = str(f, "id"), note = str(f, "note"), review = str(f, "review");
+    if (!note) fail("اكتب سبب الإرجاع.");
+    const it = await prisma.inKindItem.findUniqueOrThrow({ where: { id } });
+    if (it.status !== "open" || it.source !== "purchase") fail("البند مش في دورة الشراء.");
+    const executed = it.purStage !== "pending";
+    if (executed && !can(u, "inkind.review")) fail("الشراء اتنفذ بالفعل — الإرجاع للتبرعات محتاج مراجعة مشرف (صلاحية المراجعة).");
+    if (executed && !review) fail("الشراء اتنفذ بالفعل — اكتب نتيجة المراجعة (إلغاء طلب الشراء / المرتجع…).");
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      await tx.inKindItem.update({ where: { id }, data: { source: "donation", purStage: "pending", orderAt: null, purDispAt: null, startedAt: now } });
+      await event(tx, it, u.id, "to_donation", "donation", it.donStage, now, note, { purStage: it.purStage, purchaseRef: it.purchaseRef || undefined, review: review || undefined });
+      await logAudit(tx, u.id, "inkind_to_donation", it.caseCode, { no: it.no, purStage: it.purStage, note, review });
+    });
+    return `البند رجع لتخصيص التبرعات (${DON_SHORT[it.donStage as never] ?? it.donStage}) بمدة تخصيص جديدة.`;
+  });
+}
+
+/** طلب عيني جديد — بدون قرار (تبرعات بس)، أو صنف زيادة لنفس القرار (تقسيم القرار لبنود) */
+export async function addInKind(_p: State, f: FormData): Promise<State> {
+  return run("inkind", async (u) => {
+    const r = await createInKindRequest(u.id, f, null);
+    return r;
+  });
+}
+
+export async function editInKind(_p: State, f: FormData): Promise<State> {
+  return run("inkind", async (u) => {
+    const id = str(f, "id");
+    const it = await prisma.inKindItem.findUniqueOrThrow({ where: { id } });
+    const category = await catOf(f), item = str(f, "item"), details = str(f, "details"), qty = qtyOf(f), cost = costOf(f);
+    if (!item) fail("اكتب الصنف.");
+    const caseName = it.noDecision ? str(f, "caseName") || it.caseName : it.caseName;
+    const donor = f.has("donor") ? str(f, "donor") : it.donor, purchaseRef = f.has("ref") ? str(f, "ref") : it.purchaseRef;
+    const next = { category, item, details, qty, cost: cost ?? Number(it.cost), caseName, donor, purchaseRef };
+    const old = { category: it.category, item: it.item, details: it.details, qty: it.qty, cost: Number(it.cost), caseName: it.caseName, donor: it.donor, purchaseRef: it.purchaseRef };
+    const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => old[k as keyof typeof old] !== v).map(([k, v]) => [k, { old: old[k as keyof typeof old], new: v }]));
+    if (!Object.keys(changed).length) return "مفيش تغيير.";
+    await prisma.$transaction(async (tx) => {
+      await tx.inKindItem.update({ where: { id }, data: next });
+      await event(tx, it, u.id, "edit", it.source, it.source === "purchase" ? it.purStage : it.donStage, new Date(), str(f, "note"), changed);
+      await logAudit(tx, u.id, "inkind_edit", it.caseCode, { no: it.no, changed });
+    });
+    return `اتعدل البند #${it.no}.`;
+  });
+}
+
+export async function cancelInKind(_p: State, f: FormData): Promise<State> {
+  return run("inkind", async (u) => {
+    const id = str(f, "id"), note = str(f, "note");
+    if (!note) fail("اكتب سبب الإلغاء.");
+    const it = await prisma.inKindItem.findUniqueOrThrow({ where: { id } });
+    if (it.status !== "open") fail("البند مش مفتوح.");
+    await prisma.$transaction(async (tx) => {
+      await tx.inKindItem.update({ where: { id }, data: { status: "cancelled", cancelReason: note } });
+      await event(tx, it, u.id, "cancel", it.source, it.source === "purchase" ? it.purStage : it.donStage, new Date(), note);
+      await logAudit(tx, u.id, "inkind_cancel", it.caseCode, { no: it.no, note });
+    });
+    return `اتلغى البند #${it.no}.`;
+  });
+}
+
+export async function reopenInKind(_p: State, f: FormData): Promise<State> {
+  return run("inkind", async (u) => {
+    const id = str(f, "id"), note = str(f, "note");
+    const it = await prisma.inKindItem.findUniqueOrThrow({ where: { id }, include: { line: { select: { status: true, stoppedAt: true } }, decision: { select: { status: true } } } });
+    if (it.status !== "cancelled") fail("البند مش ملغي.");
+    if (it.line && (it.line.stoppedAt || it.line.status !== "active" || it.decision?.status !== "active")) fail("القرار أو الخدمة متوقفة — رجّعها الأول من ملف الحالة.");
+    await prisma.$transaction(async (tx) => {
+      await tx.inKindItem.update({ where: { id }, data: { status: "open", cancelReason: "", startedAt: new Date() } });
+      await event(tx, it, u.id, "reopen", it.source, it.source === "purchase" ? it.purStage : it.donStage, new Date(), note);
+      await logAudit(tx, u.id, "inkind_reopen", it.caseCode, { no: it.no, note });
+    });
+    return `اتفتح البند #${it.no} تاني.`;
+  });
+}
+
+/** شريط الإجراء على المحدد في قوائم التبرعات والشراء */
+export async function bulkInKind(p: State, f: FormData): Promise<State> {
+  return str(f, "op") === "to_purchase" ? toPurchase(p, f) : advanceInKind(p, f);
+}

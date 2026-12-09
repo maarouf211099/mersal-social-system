@@ -13,6 +13,9 @@ import { AutoSubmitSelect, MonthSelect } from "@/components/client";
 import { ActionForm, Submit } from "@/components/forms";
 import { Icon } from "@/components/icons";
 import { ACCEPT } from "@/lib/files";
+import { getSettings } from "@/lib/settings";
+import { money } from "@/lib/format";
+import { OpTypePicker } from "@/components/OpTypePicker";
 
 export default async function OpsPage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
@@ -22,13 +25,13 @@ export default async function OpsPage({ searchParams }: { searchParams: SP }) {
   const where: Prisma.OperationWhereInput = {
     date: { gte: new Date(Date.UTC(y, mo - 1, 1)), lt: new Date(Date.UTC(y, mo, 1)) },
     ...(team ? { team } : {}), ...(status ? { status: status as any } : {}), ...(by ? { userId: by } : {}),
-    ...(q ? { OR: [{ type: { contains: q } }, { caseCode: { contains: q } }, { dept: { contains: q } }, { result: { contains: q } }] } : {}),
+    ...(q ? { OR: [{ type: { contains: q } }, { caseCode: { contains: q } }, { extCode: { contains: q } }, { caseName: { contains: q } }, { dept: { contains: q } }, { result: { contains: q } }] } : {}),
   };
-  const [rows, total, types, names] = await Promise.all([
+  const [rows, total, types, names, st] = await Promise.all([
     prisma.operation.findMany({ where, orderBy: { createdAt: "desc" }, take: 500, include: { case: { select: { name: true } }, attachments: { select: { id: true, name: true } } } }),
     prisma.operation.aggregate({ where, _sum: { count: true } }),
     prisma.opType.findMany({ where: { isActive: true, auto: false }, orderBy: { sort: "asc" } }),
-    userNames(),
+    userNames(), getSettings(),
   ]);
   const weight = rows.reduce((s, o) => s + Number(o.weight) * o.count, 0);
   const today = new Date().toISOString().slice(0, 10);
@@ -42,15 +45,14 @@ export default async function OpsPage({ searchParams }: { searchParams: SP }) {
         <details className="box" id="new" open={!!code} style={{ marginBottom: 14 }}><summary>+ تسجيل عملية</summary>
           <ActionForm action={createOperation} resetOnOk>
             <div className="fgrid" style={{ marginTop: 10 }}>
-              <label className="field" style={{ gridColumn: "span 2" }}><span>نوع العملية *</span><select name="typeId" required defaultValue="">
-                <option value="">اختار</option>
-                {TEAMS.map((t) => <optgroup key={t} label={t}>{types.filter((x) => x.team === t).map((x) => <option key={x.id} value={x.id}>{x.name} · {x.scope === "case" ? "حالة" : "عامة"} · وزن {Number(x.weight)}</option>)}</optgroup>)}
-              </select></label>
+              <OpTypePicker types={types.map((x) => ({ name: x.name, team: x.team, weight: Number(x.weight) }))} cats={st.inkindCats} />
               <label className="field"><span>تاريخ التنفيذ</span><input type="date" name="date" defaultValue={today} /></label>
-              <label className="field"><span>كود الحالة (إلزامي لعمليات التسليم)</span><input name="caseCode" defaultValue={code} dir="ltr" /></label>
+              <label className="field"><span>كود الحالة (اختياري)</span><input name="caseCode" defaultValue={code} dir="ltr" /></label>
+              <label className="field"><span>اسم الحالة (لو الكود مش مسجل)</span><input name="caseName" placeholder="استفسار / طلب جديد" /></label>
               <label className="field"><span>الجهة / الإدارة (اختياري)</span><input name="dept" placeholder="مثال: إدارة الحسابات" /></label>
               <label className="field"><span>حالة التنفيذ</span><select name="status" defaultValue="done"><option value="done">تم</option><option value="in_progress">جاري</option><option value="new">جديد</option></select></label>
               <label className="field"><span>النتيجة</span><input name="result" placeholder="مثال: تم الرد وتأكيد العنوان" /></label>
+              <label className="field"><span>تكلفة الخدمة المسلّمة (جنيه)</span><input type="number" name="cost" min={0} step="0.01" placeholder="للتقارير — اختياري" /></label>
               <label className="field"><span>عدد المرات</span><input type="number" name="count" min={1} defaultValue={1} /></label>
               <label className="field"><span>رابط / رقم مستند</span><input name="attachment" dir="ltr" /></label>
               <label className="field"><span>مرفق (ملف)</span><input type="file" name="file" accept={ACCEPT} /></label>
@@ -74,7 +76,7 @@ export default async function OpsPage({ searchParams }: { searchParams: SP }) {
             <tr key={o.id}>
               <td className="nowrap">{fmtDate(o.date)}</td>
               <td>{o.type} {o.auto && <Badge plain>تلقائية</Badge>}{o.result && <span className="cell-sub" style={{ color: "var(--text-2)" }}>{o.result}</span>}{o.notes && <span className="cell-sub">{o.notes}</span>}{o.attachment && <span className="cell-sub">{/^https?:\/\//.test(o.attachment) ? <a href={o.attachment} target="_blank" rel="noopener noreferrer" className="num">{o.attachment}</a> : <span className="num">{o.attachment}</span>}</span>}{o.attachments.map((a) => <span key={a.id} className="cell-sub"><a href={`/api/files/${a.id}`} target="_blank" rel="noopener noreferrer">مرفق: {a.name}</a></span>)}{o.returnNote && <span className="cell-sub" style={{ color: "var(--warn)" }}>أُرجعت: {o.returnNote}</span>}</td>
-              <td>{o.caseCode ? <CaseLink code={o.caseCode} name={o.case?.name} /> : o.dept || "—"}</td>
+              <td>{o.caseCode ? <CaseLink code={o.caseCode} name={o.case?.name} /> : o.extCode ? <span className="strong"><span className="num">{o.extCode}</span><span className="cell-sub">{o.caseName} · <Badge tone="warn" plain>كود مش مسجل</Badge></span></span> : null}{o.dept && <span className="cell-sub">{o.dept}</span>}{!o.caseCode && !o.extCode && !o.dept && "—"}{o.cost != null && <span className="cell-sub">التكلفة: {money(o.cost)}</span>}</td>
               <td>{names.name(o.userId)}</td>
               <td className="nowrap">{fmtTs(o.createdAt)}</td>
               <td>{o.count > 1 ? `${o.count} × ` : ""}{Number(o.weight)}</td>

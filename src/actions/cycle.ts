@@ -8,6 +8,7 @@ import { applyCaseChanges, applyLineRecv, readCaseFields, readRecvFields } from 
 import { loadEnt, loadEnts } from "@/lib/entitlements";
 import { logAudit, logOp } from "@/lib/ops";
 import { addMonths, fmtMonth, isMonth } from "@/lib/months";
+import { isInKindService } from "@/lib/inkind";
 import { getSettings } from "@/lib/settings";
 import { canFollow, canSend, followRequired, type Kind } from "@/lib/stage";
 import { money } from "@/lib/format";
@@ -59,7 +60,8 @@ export async function generateMonth(_p: State, f: FormData): Promise<State> {
       include: { service: true, decision: true, _count: { select: { entitlements: true } } },
     });
     // الشهري والتغطية: استحقاق كل شهر · مرة واحدة: مرة بس، في أول شهر يتولد فيه جوه مدته (لو ما اتنفذتش في شهر البداية)
-    const eligible = lines.filter((l) => l.service.cycle !== "once" || l._count.entitlements === 0);
+    // العيني اللي مرة واحدة مابيدخلش دورة الصرف — بيروح «العيني» (تخصيص التبرعات / الشراء)
+    const eligible = lines.filter((l) => !isInKindService(l.service) && (l.service.cycle !== "once" || l._count.entitlements === 0));
     const existing = new Set((await prisma.entitlement.findMany({ where: { month: m, lineId: { in: eligible.map((l) => l.id) } }, select: { lineId: true } })).map((e) => e.lineId));
     const todo = eligible.filter((l) => !existing.has(l.id));
     if (!todo.length) fail(`لا توجد استحقاقات جديدة لـ${fmtMonth(m)}. لا يُنشأ استحقاق بعد تاريخ نهاية القرار.`);

@@ -71,8 +71,8 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
   if (kind === "ops") {
     const [y, mo] = m.split("-").map(Number);
     const ops = await prisma.operation.findMany({ where: { date: { gte: new Date(Date.UTC(y, mo - 1, 1)), lt: new Date(Date.UTC(y, mo, 1)) }, ...(f.staff ? { userId: f.staff } : {}), ...(extra.team ? { team: extra.team } : {}), ...(extra.status ? { status: extra.status as any } : {}), ...(extra.by ? { userId: extra.by } : {}) }, orderBy: { createdAt: "asc" } });
-    return { name: `العمليات-${m}`, rows: [["تاريخ التنفيذ", "العملية", "الفريق", "كود الحالة", "الجهة", "النتيجة", "الملاحظات", "العدد", "الوزن", "حالة التنفيذ", "المنفذ", "تاريخ ووقت التسجيل", "تلقائية"],
-      ...ops.map((o) => [fmtDate(o.date), o.type, o.team, o.caseCode ?? "", o.dept, o.result, o.notes, o.count, Number(o.weight), OP_STATUS_LABELS[o.status], names.name(o.userId), fmtTs(o.createdAt), o.auto ? "نعم" : "لا"])] };
+    return { name: `العمليات-${m}`, rows: [["تاريخ التنفيذ", "العملية", "الفريق", "كود الحالة", "اسم الحالة (كود مش مسجل)", "الجهة", "النتيجة", "الملاحظات", "التكلفة", "العدد", "الوزن", "حالة التنفيذ", "المنفذ", "تاريخ ووقت التسجيل", "تلقائية"],
+      ...ops.map((o) => [fmtDate(o.date), o.type, o.team, o.caseCode ?? o.extCode, o.caseName, o.dept, o.result, o.notes, o.cost == null ? "" : Number(o.cost), o.count, Number(o.weight), OP_STATUS_LABELS[o.status], names.name(o.userId), fmtTs(o.createdAt), o.auto ? "نعم" : "لا"])] };
   }
   if (kind === "compare") {
     const ms = lastMonths(m);

@@ -4,6 +4,8 @@ import { useActionState, useEffect, useRef, useState, startTransition } from "re
 import { useFormStatus } from "react-dom";
 import { Icon } from "./icons";
 
+const TOAST_KEY = "pending-toast";
+
 export type State = { error?: string; ok?: string; tempPassword?: string } | undefined;
 type Action = (prev: State, form: FormData) => Promise<State>;
 
@@ -31,11 +33,29 @@ export function ActionForm({ action, children, className = "stack", resetOnOk, i
   action: Action; children: React.ReactNode; className?: string; resetOnOk?: boolean; id?: string; feedbackTop?: boolean;
 }) {
   // الإشعار يتبعت لحظة رد السيرفر — قبل ما الصفحة تتحدث والفورم يختفي
+  const answered = useRef(0);
+  const okMsg = useRef("");
   const [state, dispatch, pending] = useActionState(async (prev: State, fd: FormData) => {
+    answered.current = 0;
     const r = await action(prev, fd);
-    if (r?.ok && !r.tempPassword) window.dispatchEvent(new CustomEvent("app-toast", { detail: r.ok }));
+    answered.current = Date.now();
+    okMsg.current = r?.ok && !r.tempPassword ? r.ok : "";
+    if (okMsg.current) window.dispatchEvent(new CustomEvent("app-toast", { detail: okMsg.current }));
     return r;
   }, undefined);
+  // السيرفر رد وحفظ، بس تحديث الصفحة بعدها ممكن يعلّق (مشكلة في Next) فالزرار يفضل «جارٍ…» —
+  // لو فضل معلّق بعد الرد بـ6 ثواني: نفتح الصفحة من جديد (والإشعار بيظهر بعد الفتح)
+  useEffect(() => {
+    if (!pending) return undefined;
+    const t = setInterval(() => {
+      if (!answered.current || Date.now() - answered.current < 6000) return;
+      clearInterval(t);
+      // الإشعار يظهر تاني بعد الفتح
+      if (okMsg.current) try { sessionStorage.setItem(TOAST_KEY, okMsg.current); } catch {}
+      window.location.reload();
+    }, 1000);
+    return () => clearInterval(t);
+  }, [pending]);
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (state?.ok && resetOnOk) ref.current?.reset();
@@ -57,6 +77,13 @@ export function ActionForm({ action, children, className = "stack", resetOnOk, i
 /** إشعارات النجاح — في الـlayout عشان تفضل ظاهرة بعد تحديث الصفحة */
 export function Toaster() {
   const [msgs, setMsgs] = useState<{ id: number; text: string }[]>([]);
+  useEffect(() => {
+    // إشعار عملية اتحفظت قبل ما الصفحة تتفتح من جديد (حماية التعليق)
+    try {
+      const left = sessionStorage.getItem(TOAST_KEY);
+      if (left) { sessionStorage.removeItem(TOAST_KEY); setTimeout(() => window.dispatchEvent(new CustomEvent("app-toast", { detail: left })), 50); }
+    } catch {}
+  }, []);
   useEffect(() => {
     const on = (e: Event) => {
       const id = Date.now() + Math.random();

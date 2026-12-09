@@ -1,3 +1,4 @@
+import { SOURCE_LABELS, stageLabel } from "@/lib/inkind-const";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
@@ -23,13 +24,14 @@ export default async function CaseFilePage({ params, searchParams }: { params: P
   const c = await prisma.case.findUnique({ where: { code } });
   if (!c) notFound();
   const st = await getSettings();
-  const [decs, ents, ops, changes, names, files] = await Promise.all([
+  const [decs, ents, ops, changes, names, files, inkind] = await Promise.all([
     prisma.decision.findMany({ where: { caseCode: code }, include: { lines: { include: { service: true } } }, orderBy: { issueDate: "desc" } }),
     loadEnts({ caseCode: code }, st.followDays, [{ month: "desc" }]),
     prisma.operation.findMany({ where: { caseCode: code }, orderBy: { createdAt: "desc" }, take: 100 }),
     prisma.caseChange.findMany({ where: { caseCode: code }, orderBy: { createdAt: "desc" } }),
     userNames(),
     prisma.attachment.findMany({ where: { OR: [{ caseCode: code }, { entitlement: { caseCode: code } }, { operation: { caseCode: code } }] }, orderBy: { createdAt: "desc" } }),
+    prisma.inKindItem.findMany({ where: { caseCode: code }, select: { id: true, no: true, item: true, qty: true, category: true, status: true, source: true, donStage: true, purStage: true, noDecision: true }, orderBy: { no: "asc" } }),
   ]);
   const dups = await findDuplicates(code);
   const totalTr = ents.reduce((s, e) => s + e.transferred, 0), totalRef = ents.reduce((s, e) => s + e.refundTotal, 0);
@@ -125,6 +127,15 @@ export default async function CaseFilePage({ params, searchParams }: { params: P
           ))}
         </Table>
       </div>
+
+      {inkind.length > 0 && (
+        <div className="card">
+          <div className="card-title"><h2>العيني</h2><Link className="btn secondary small" href={`/inkind/case/${encodeURIComponent(code)}`}>المخطط والمنفذ والسجل</Link></div>
+          <Table heads={["البند", "نوع الخدمة", "مصدر التوفير", "المرحلة"]}>
+            {inkind.map((it) => <tr key={it.id}><td><Link href={`/inkind/item/${it.id}`} className="strong">{it.item}{it.qty > 1 ? ` × ${it.qty}` : ""} <span className="num muted">#{it.no}</span></Link></td><td>{it.category}</td><td>{it.noDecision ? "تبرع (بدون قرار)" : SOURCE_LABELS[it.source]}</td><td>{stageLabel(it, true)}</td></tr>)}
+          </Table>
+        </div>
+      )}
 
       <div className="grid2">
         <div className="card">

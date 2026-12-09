@@ -29,6 +29,11 @@ export default async function SettingsPage() {
             <label className="field"><span>مهلة المهام اليدوية (أيام)</span><input type="number" name="taskDays" min={1} defaultValue={st.taskDays} /></label>
             <label className="field"><span>السياسة الافتراضية للشهر غير المستلم</span><select name="policy" defaultValue={st.policy}>{Object.entries(POLICY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           </div>
+          <h3 className="section-title"><span>العيني</span></h3>
+          <div className="fgrid">
+            <label className="field"><span>مدة تخصيص التبرع قبل التحويل التلقائي للشراء (أيام)</span><input type="number" name="inkindDays" min={1} max={365} defaultValue={st.inkindDays} /></label>
+            <label className="field" style={{ gridColumn: "span 2" }}><span>أنواع الخدمات العينية (كل نوع في سطر — «أخرى» بتتضاف لوحدها)</span><textarea name="inkindCats" rows={4} defaultValue={st.inkindCats.join("\n")} /></label>
+          </div>
           <h3 className="section-title"><span>الإسناد التلقائي للمهام</span></h3>
           <div className="fgrid">
             <label className="field"><span>مكالمات تأكيد البيانات</span>{people("assignConfirm", st.assign.confirm)}</label>

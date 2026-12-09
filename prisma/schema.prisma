@@ -161,6 +161,7 @@ model Decision {
   createdById   String?
   case          Case           @relation(fields: [caseCode], references: [code])
   lines         DecisionLine[]
+  inKind        InKindItem[]
 
   @@index([caseCode])
   @@index([status])
@@ -197,6 +198,7 @@ model DecisionLine {
   decision     Decision      @relation(fields: [decisionId], references: [id])
   service      Service       @relation(fields: [serviceId], references: [id])
   entitlements Entitlement[]
+  inKind       InKindItem[]
 
   @@index([caseCode])
   @@index([decisionId])
@@ -449,12 +451,92 @@ model Operation {
   createdAt     DateTime @default(now()) // وقت التسجيل — تلقائي
   returnedCount Int      @default(0)
   returnNote    String   @default("")
+  extCode       String   @default("") // كود مش مسجل في النظام (استفسار / طلب جديد)
+  caseName      String   @default("") // اسم الحالة لو الكود مش مسجل
+  cost          Decimal? @db.Decimal(12, 2) // تكلفة الخدمة المسلّمة (للتقارير)
   case          Case?    @relation(fields: [caseCode], references: [code])
   attachments   Attachment[]
 
   @@index([date])
   @@index([userId, date])
   @@index([caseCode])
+  @@index([extCode])
+}
+
+// ───────────── العيني (مستقل عن دورة الصرف) ─────────────
+enum InKindSource {
+  donation // دورة تخصيص التبرعات
+  purchase // دورة الشراء
+}
+
+enum InKindStatus {
+  open // لسه ما اتسلمش
+  received // الحالة استلمت
+  cancelled // اتلغى
+}
+
+// بند عيني واحد (صنف): من خدمة عينية «مرة واحدة» في قرار، أو طلب عيني بدون قرار (تبرعات بس)
+// القرار ممكن يتقسم لكذا بند (ثلاجة + غسالة) وكل بند بيمشي لوحده
+model InKindItem {
+  id            String       @id @default(cuid())
+  no            Int          @unique @default(autoincrement()) // رقم البند
+  caseCode      String // ممكن يكون كود مش مسجل (طلب بدون قرار)
+  caseName      String       @default("")
+  lineId        String? // خدمة القرار
+  decisionId    String?
+  entitlementId String?      @unique // الاستحقاق القديم في دورة الصرف (لو اتنقل منه)
+  opId          String? // العملية اللي سجلت الطلب
+  noDecision    Boolean      @default(false) // طلب بدون قرار: تبرعات بس ومابيروحش الشراء
+  category      String // نوع الخدمة (ثلاجات، غسالات، أثاث…)
+  item          String // الخدمة المطلوبة / الصنف
+  details       String       @default("")
+  qty           Int          @default(1)
+  cost          Decimal      @default(0) @db.Decimal(12, 2) // تكلفة الخدمة المسلّمة
+  source        InKindSource @default(donation) // الدورة الحالية
+  donStage      String       @default("pending") // pending | allocated | dispatched | received
+  purStage      String       @default("pending") // pending | ordered | dispatched | received
+  status        InKindStatus @default(open)
+  startedAt     DateTime     @default(now()) // بداية مدة التخصيص (40 يوم)
+  donor         String       @default("") // المتبرع
+  purchaseRef   String       @default("") // رقم طلب الشراء
+  allocAt       DateTime?    @db.Date
+  donDispAt     DateTime?    @db.Date
+  orderAt       DateTime?    @db.Date
+  purDispAt     DateTime?    @db.Date
+  receivedAt    DateTime?    @db.Date
+  toPurchaseAt  DateTime?
+  autoPurchase  Boolean      @default(false) // اتنقل للشراء تلقائياً بعد المدة
+  cancelReason  String       @default("")
+  createdAt     DateTime     @default(now())
+  createdById   String?
+  updatedAt     DateTime     @updatedAt
+  line          DecisionLine? @relation(fields: [lineId], references: [id])
+  decision      Decision?    @relation(fields: [decisionId], references: [id])
+  events        InKindEvent[]
+
+  @@index([caseCode])
+  @@index([status, source])
+  @@index([lineId])
+  @@index([decisionId])
+  @@index([category])
+}
+
+// سجل كل حركة على البند (التاريخ والتفاصيل ومين عملها) — مابيتمسحش
+model InKindEvent {
+  id        String       @id @default(cuid())
+  itemId    String
+  action    String // create | allocate | don_dispatch | receive | to_purchase | auto_purchase | order | pur_dispatch | to_donation | edit | cancel | reopen
+  source    InKindSource
+  stage     String // المرحلة بعد الحركة
+  date      DateTime     @db.Date // تاريخ الإجراء (اللي الموظف كتبه)
+  note      String       @default("")
+  data      Json?
+  userId    String?
+  createdAt DateTime     @default(now())
+  item      InKindItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([createdAt])
 }
 
 // ───────────── الإعدادات والتدقيق ─────────────

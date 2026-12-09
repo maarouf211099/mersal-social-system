@@ -13,7 +13,7 @@ import { SideLink } from "./client";
 
 type NavItem = { href: string; label: string; icon: (p: React.SVGProps<SVGSVGElement>) => React.JSX.Element; count?: number };
 
-export function Shell({ user, current, counts, children }: { user: AppUser; current: string; counts: { my: number; late: number; renew: number; data?: number }; children: React.ReactNode }) {
+export function Shell({ user, current, counts, children }: { user: AppUser; current: string; counts: { my: number; late: number; renew: number; data?: number; inkindDon?: number; inkindPur?: number }; children: React.ReactNode }) {
   const initial = user.name.trim().charAt(0) || "م";
   const groups: { label?: string; items: NavItem[] }[] = [
     { items: [
@@ -28,6 +28,12 @@ export function Shell({ user, current, counts, children }: { user: AppUser; curr
       { href: "/closing", label: "قائمة الغلق", icon: Icon.alert },
       { href: "/refunds", label: "الاستردادات", icon: Icon.undo },
       { href: "/renewal", label: "التجديد والانتهاء", icon: Icon.refresh, count: counts.renew },
+    ] },
+    { label: "العيني", items: [
+      { href: "/inkind", label: "ماستر العيني", icon: Icon.box },
+      { href: "/inkind/donation", label: "تخصيص التبرعات", icon: Icon.gift, count: counts.inkindDon },
+      { href: "/inkind/purchase", label: "الشراء", icon: Icon.cart, count: counts.inkindPur },
+      { href: "/inkind/reports", label: "تقارير العيني", icon: Icon.chart },
     ] },
     { label: "الفريق والتقارير", items: [
       { href: "/tasks", label: "توزيع المهام", icon: Icon.tasks, count: counts.late },

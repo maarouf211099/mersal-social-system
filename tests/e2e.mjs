@@ -139,8 +139,7 @@ ok((await submit("إرسال المحدد للتجديد")).includes("أُرسل
 
 // ── عملية يدوية بالمنفذ ووقت التسجيل
 await go(`/ops?code=5001`);
-const optVal = await p.locator('select[name="typeId"] option', { hasText: "مكالمات معرض الملابس" }).first().getAttribute("value");
-await p.locator('select[name="typeId"]').selectOption(optVal);
+await p.locator('input[name="typeName"]').fill("مكالمات معرض الملابس");
 await p.getByLabel("النتيجة").fill("تم الحجز");
 ok((await submit("حفظ العملية")).includes("باسمك"), "تسجيل عملية يدوية");
 await go(`/ops`);
@@ -320,7 +319,7 @@ ok((await submit("إيقاف المحدد")).includes("متوقفة"), "الإي
 // ── دليل العمل: نافذة منبثقة فيها دورة الحالة
 await go("/");
 await p.locator(".side nav a", { hasText: "دليل العمل" }).click();
-ok(await p.locator("dialog.guide-modal[open] .gm-flow li").count() === 6, "دليل العمل بيفتح نافذة فيها دورة الحالة (6 مراحل)");
+ok(await p.locator("dialog.guide-modal[open] .gm-flow li").count() === 7, "دليل العمل بيفتح نافذة فيها دورة الحالة (7 مراحل مع العيني)");
 await p.keyboard.press("Escape");
 
 // ── إضافة مهمة من الأنواع وإسنادها لأكتر من موظف بمدة
@@ -462,6 +461,52 @@ await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.wa
 await p.waitForSelector(".skel-page", { state: "detached", timeout: 30000 }); // لو التنقل علّق، الصفحة بتعيد التحميل لوحدها
 const body5001 = await p.locator("main").innerText();
 ok(body5001.includes("منطقة من فورم القرار") && body5001.includes("مستلم من فورم القرار"), "تعديل بيانات الحالة والاستلام من فورم القرار");
+
+// ── العيني: خدمة «أثاث» (مرة واحدة) مابتدخلش دورة الصرف — بتروح «تخصيص التبرعات» كبند
+await go("/inkind/donation");
+const ikRow = () => p.locator("tr", { hasText: "5001" }).filter({ hasText: "أثاث" });
+ok(await ikRow().count() === 1, "القرار العيني (مرة واحدة) نزل «تخصيص التبرعات» بند");
+await ikRow().locator('input[name="ids"]').check();
+await p.locator('select[name="op"]').selectOption("to_purchase");
+ok((await submit("تحويل للشراء")).includes("اتحول 1"), "تحويل البند يدوي لدورة الشراء");
+await go("/inkind/purchase");
+await ikRow().locator("a", { hasText: "أثاث" }).first().click(); await p.waitForURL(/\/inkind\/item\//); await p.waitForLoadState("networkidle");
+await p.getByLabel("رقم طلب الشراء").first().fill("PO-77");
+ok((await submit("تسجيل: تم عمل طلب شراء")).includes("تم تسجيل المرحلة"), "تسجيل طلب الشراء بتاريخه");
+await p.locator("summary", { hasText: "إرجاع إلى دورة تخصيص التبرع" }).click();
+await p.getByLabel("سبب الإرجاع *").fill("لقينا متبرع");
+await p.getByLabel("نتيجة المراجعة *").fill("اتلغى طلب الشراء");
+ok((await submit("إرجاع للتبرعات")).includes("رجع لتخصيص التبرعات"), "إرجاع من الشراء للتبرعات بعد المراجعة");
+await p.getByLabel("المتبرع / الجهة").fill("متبرع اختبار");
+ok((await submit("تسجيل: تم تخصيص التبرع")).includes("تم تسجيل المرحلة"), "تخصيص التبرع");
+ok((await submit("تسجيل: استلام التبرع من المتبرع وتوجيهه للحالة مع الحركة")).includes("تم تسجيل المرحلة"), "استلام التبرع وتوجيهه للحركة");
+await p.getByLabel("التكلفة (جنيه)").fill("3500");
+ok((await submit("تسجيل: تم استلام الخدمة")).includes("تم تسجيل المرحلة"), "تم استلام الخدمة بالتكلفة");
+const hist = await p.locator("main").innerText();
+ok(hist.includes("PO-77") && hist.includes("لقينا متبرع") && hist.includes("متبرع اختبار"), "سجل البند فيه كل الحركات بتفاصيلها");
+await go("/inkind/case/5001");
+ok((await p.locator(".kpis").innerText()).includes("3,500") || (await p.locator(".kpis").innerText()).includes("3500"), "صفحة العيني للحالة: المنفذ والتكلفة");
+// طلب عيني من سجل العمليات بكود مش مسجل → تبرعات بس
+await go("/ops");
+await p.locator("summary", { hasText: "تسجيل عملية" }).click();
+await p.locator('input[name="typeName"]').fill("تسجيل طلب عيني");
+await p.locator('input[name="caseCode"]').fill("77777");
+await p.locator('input[name="caseName"]').fill("طلب استفسار جديد");
+await p.locator('select[name="category"]').selectOption("ثلاجات");
+await p.locator('input[name="item"]').fill("ثلاجة 16 قدم");
+await p.locator('input[name="cost"]').fill("9000");
+ok((await submit("حفظ العملية")).includes("اتسجل الطلب العيني"), "«تسجيل طلب عيني» من العمليات بكود مش مسجل");
+await go("/inkind/donation?dec=0");
+ok(await p.locator("tr", { hasText: "77777" }).filter({ hasText: "ثلاجة" }).count() === 1, "الطلب بدون قرار في تخصيص التبرعات");
+await p.locator("tr", { hasText: "77777" }).locator('input[name="ids"]').check();
+await p.locator('select[name="op"]').selectOption("to_purchase");
+ok((await submit("تحويل للشراء")).includes("بالتبرعات بس"), "الطلب بدون قرار مابيتحولش للشراء");
+await go("/inkind/reports");
+ok((await p.locator("main").innerText()).includes("ثلاجات"), "تقرير العيني حسب نوع الخدمة");
+const ikx = await p.request.get(`${BASE}/api/inkind/export?view=report`);
+ok(ikx.status() === 200 && (await ikx.body()).length > 1000, "تصدير تقرير العيني Excel");
+await go(`/cycle?m=${month}&kind=in_kind`);
+ok(await p.locator("tr", { hasText: "5001" }).filter({ hasText: "أثاث" }).count() === 0, "العيني اللي مرة واحدة مش في دورة الصرف");
 
 // ── قرار جديد لحالة مسجلة باختيار «تنزل استكمال البيانات»: البيانات بتفضل، والحالة بتستنى مكالمة تأكيد
 await go("/decisions/new?code=5001");

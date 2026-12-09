@@ -1,5 +1,7 @@
 "use server";
 
+import { INKIND_REQUEST_OP } from "@/lib/inkind-const";
+import { createInKindRequest } from "@/lib/inkind-write";
 import { prisma } from "@/lib/prisma";
 import { addDays, dateOf, fail, num, run, str, strs, type State } from "@/lib/action";
 import { AUTO_OPS, TASK_STATUS_LABELS } from "@/lib/constants";
@@ -98,22 +100,31 @@ export async function returnTask(_p: State, f: FormData): Promise<State> {
 // ───────────── العمليات ─────────────
 export async function createOperation(_p: State, f: FormData): Promise<State> {
   return run("op", async (u) => {
-    const typeId = str(f, "typeId");
-    const t = await prisma.opType.findUnique({ where: { id: typeId } });
-    if (!t) fail("اختار نوع العملية.");
+    // النوع بالاسم (خانة البحث) — والقديم بالـid لسه شغال
+    const typeName = str(f, "typeName"), typeId = str(f, "typeId");
+    const t = typeName ? await prisma.opType.findUnique({ where: { name: typeName } }) : typeId ? await prisma.opType.findUnique({ where: { id: typeId } }) : null;
+    if (!t || !t.isActive || t.auto) fail("اختار نوع العملية من القايمة.");
     const code = str(f, "caseCode"), dept = str(f, "dept"), status = (str(f, "status") || "done") as "new" | "in_progress" | "done", result = str(f, "result");
-    if (t!.scope === "case" && !(code && (await prisma.case.findUnique({ where: { code } })))) fail("اكتب كود حالة مسجل لهذه العملية.");
-    // العامة: الكود والجهة اختياريين (لو اتكتب كود لازم يكون مسجل)
-    if (t!.scope === "general" && code && !(await prisma.case.findUnique({ where: { code } }))) fail("كود الحالة غير مسجل.");
-    if (status === "done" && !result) fail("اكتب نتيجة العملية قبل تسجيلها كمكتملة.");
+    // كل العمليات عامة: الكود اختياري، ولو مش مسجل (استفسار / طلب جديد) بيتسجل كده مع الاسم
+    const known = code ? await prisma.case.findUnique({ where: { code }, select: { code: true } }) : null;
+    const caseName = str(f, "caseName");
+    if (code && !known && !caseName) fail("الكود مش مسجل في النظام — اكتب اسم الحالة (استفسار / طلب جديد).");
+    const inkind = t!.name === INKIND_REQUEST_OP;
+    if (inkind && !code) fail("الطلب العيني محتاج كود الحالة.");
+    if (status === "done" && !result && !inkind) fail("اكتب نتيجة العملية قبل تسجيلها كمكتملة.");
+    const c = num(f, "cost");
+    if (!Number.isNaN(c) && c < 0) fail("التكلفة مينفعش تكون بالسالب.");
     const date = dateOf(str(f, "date")) ?? new Date();
     const count = Math.max(1, Math.floor(num(f, "count") || 1));
+    let msg = "تم تسجيل العملية باسمك ووقت التسجيل.";
     await prisma.$transaction(async (tx) => {
-      const op = await tx.operation.create({ data: { type: t!.name, team: t!.team, weight: t!.weight, caseCode: code || null, dept: t!.scope === "general" ? dept : "", date, status, result, notes: str(f, "notes"), attachment: str(f, "attachment"), count, auto: false, userId: u.id } });
-      await storeUpload(tx, f.get("file"), { caseCode: code || null, operationId: op.id }, u.id);
-      await logAudit(tx, u.id, "operation", code || dept || t!.name, { type: t!.name, count });
+      const op = await tx.operation.create({ data: { type: t!.name, team: t!.team, weight: t!.weight, caseCode: known ? code : null, extCode: code && !known ? code : "", caseName: known ? "" : caseName,
+        cost: Number.isNaN(c) ? null : c, dept, date, status, result: result || (inkind ? `طلب عيني: ${str(f, "item")}` : ""), notes: str(f, "notes"), attachment: str(f, "attachment"), count, auto: false, userId: u.id } });
+      await storeUpload(tx, f.get("file"), { caseCode: known ? code : null, operationId: op.id }, u.id);
+      if (inkind) msg = `${msg} ${await createInKindRequest(u.id, f, op.id, tx)}`;
+      await logAudit(tx, u.id, "operation", code || dept || t!.name, { type: t!.name, count, unknownCode: code && !known ? true : undefined });
     });
-    return "تم تسجيل العملية باسمك ووقت التسجيل.";
+    return msg;
   });
 }
 

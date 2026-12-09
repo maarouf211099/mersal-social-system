@@ -1,5 +1,6 @@
 "use server";
 
+import { syncInKind } from "@/lib/inkind";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 import { Prisma, type Role } from "@prisma/client";
@@ -68,6 +69,9 @@ export async function saveSettings(_p: State, f: FormData): Promise<State> {
       actionDays: n("actionDays", 1, 60, 5), taskDays: n("taskDays", 1, 60, 3),
       policy: (["carry", "extend", "drop"].includes(policy) ? policy : "carry") as "carry",
       assign: { confirm: str(f, "assignConfirm"), follow: str(f, "assignFollow"), action: str(f, "assignAction") },
+      inkindDays: n("inkindDays", 1, 365, 40),
+      // الأنواع القديمة مابتتمسحش من البنود — الاسم بيفضل على البند زي ما هو
+      inkindCats: [...new Set(str(f, "inkindCats").split(/[\n،,]+/).map((x) => x.trim()).filter(Boolean))].slice(0, 60),
     };
     await prisma.setting.upsert({ where: { key: "main" }, create: { key: "main", value, updatedById: u.id }, update: { value, updatedById: u.id } });
     await prisma.auditLog.create({ data: { userId: u.id, action: "settings_updated", target: "الإعدادات", meta: { old, new: value } } });
@@ -113,6 +117,7 @@ export async function importData(_p: State, f: FormData): Promise<State> {
     try { data = JSON.parse(await file.text()); } catch { return { error: "الملف غير صالح (ليس JSON)." }; }
     // ملف شيت القرارات المنظّف، أو نسخة النظام السابق (HTML)
     const res = data?.format === "mersal-social-decisions/1" ? await importDecisionsSheet(data, u.id) : await importV1(data, u.id);
+    await syncInKind(true).catch((e) => console.error("[inkind]", e));
     revalidatePath("/", "layout");
     return { ok: res };
   } catch (e) {

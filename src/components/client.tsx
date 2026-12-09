@@ -45,6 +45,8 @@ export function PrintButton() {
 export function SideLink({ href, children }: { href: string; children: React.ReactNode }) {
   const path = usePathname();
   const under = (h: string) => path === h || path.startsWith(h + "/");
-  const active = href === "/" ? path === "/" : under(href) || (href === "/cases" && under("/decisions"));
+  const active = href === "/" ? path === "/"
+    : href === "/inkind" ? path === "/inkind" || under("/inkind/case") || under("/inkind/item")
+    : under(href) || (href === "/cases" && under("/decisions"));
   return <Link href={href} aria-current={active ? "page" : undefined}>{children}</Link>;
 }

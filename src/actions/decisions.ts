@@ -1,5 +1,6 @@
 "use server";
 
+import { syncInKind } from "@/lib/inkind";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { applyCaseChanges, readCaseFields, readRecvFields, recvDefaults } from "@/lib/case-changes";
@@ -99,6 +100,7 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
     });
     return `تم حفظ القرار ${no}${existing ? "" : ` وتسجيل الحالة ${code}`}.`;
   });
+  if (r?.ok) await syncInKind(true).catch((e) => console.error("[inkind]", e));
   if (r?.ok) redirect(`/cases/${encodeURIComponent(code)}?saved=1`);
   return r;
 }

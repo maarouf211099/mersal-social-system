@@ -13,3 +13,5 @@ export function qs(params: Record<string, string | undefined>) {
   const s = q.toString();
   return s ? `?${s}` : "";
 }
+/** كل الـsearch params كنصوص (أول قيمة) */
+export const flat = (sp: Record<string, string | string[] | undefined>) => Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, one(v).trim()]));
