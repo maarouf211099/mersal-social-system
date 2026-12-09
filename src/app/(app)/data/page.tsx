@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { userNames } from "@/lib/users";
+import { syncConfirmTasks } from "@/lib/confirm-tasks";
 import { dataList } from "@/lib/data-list";
 import { fmtMonth } from "@/lib/months";
 import { fmtTs } from "@/lib/format";
@@ -16,6 +17,7 @@ export default async function DataPage({ searchParams }: { searchParams: SP }) {
   await requirePageUser();
   const sp = await searchParams;
   const m = monthOf(sp), view = one(sp.view) || "missing", q = one(sp.q).trim(), who = one(sp.who);
+  await syncConfirmTasks().catch((e) => console.error("[confirm-tasks]", e));
   const [all, names] = await Promise.all([dataList(m), userNames()]);
   const mine = (r: (typeof all)[number]) => !who || (who === "_none" ? !r.assignee : r.assignee === who);
   const count = (k: string) => all.filter(mine).filter((r) => (k === "all" ? true : k === "noans" ? r.tries >= 3 : r.stage === k && r.tries < 3)).length;

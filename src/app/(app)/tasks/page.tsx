@@ -12,6 +12,7 @@ import { ActionForm, Submit } from "@/components/forms";
 import { TaskForm } from "@/components/TaskForm";
 import { Icon } from "@/components/icons";
 import { TaskTable } from "@/components/TaskTable";
+import { syncConfirmTasks } from "@/lib/confirm-tasks";
 
 const OPEN = { in: ["new", "in_progress"] as ("new" | "in_progress")[] };
 
@@ -19,6 +20,8 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   const u = await requirePageUser();
   const sp = await searchParams;
   const view = one(sp.view) || "open", q = one(sp.q).trim(), who = one(sp.who);
+  // مهام استكمال البيانات بتطابق القائمة الفعلية (اللي بياناته كملت بأي طريقة بتتقفل)
+  await syncConfirmTasks().catch((e) => console.error("[confirm-tasks]", e));
   const now = new Date();
   const st = await getSettings();
   const base: Prisma.TaskWhereInput = {
