@@ -6,10 +6,10 @@ import { can } from "@/lib/perms";
 import { getSettings } from "@/lib/settings";
 import { userNames } from "@/lib/users";
 import { daysLeft, itemInclude, syncInKind } from "@/lib/inkind";
-import { ACTION_LABELS, DON_LABELS, DON_STAGES, PUR_LABELS, PUR_STAGES, SOURCE_LABELS, stageLabel } from "@/lib/inkind-const";
+import { ACTION_LABELS, DON_LABELS, DON_STAGES, PUR_LABELS, PUR_STAGES, SOURCE_LABELS, splitParts, stageLabel } from "@/lib/inkind-const";
 import { fmtDate, fmtTs, money } from "@/lib/format";
 import { fmtMonth, todayISO } from "@/lib/months";
-import { advanceInKind, cancelInKind, editInKind, reopenInKind, stepBackInKind, toDonation, toPurchase, addInKind } from "@/actions/inkind";
+import { advanceInKind, cancelInKind, editInKind, reopenInKind, stepBackInKind, toDonation, toPurchase, addInKind, splitInKind } from "@/actions/inkind";
 import { ActionForm, Submit } from "@/components/forms";
 import { Badge, PageHead, Table } from "@/components/ui";
 import { DaysLeft, InKindTabs, SourceBadge, StageBadgeIK, StatusBadge } from "@/components/InKind";
@@ -35,6 +35,9 @@ export default async function InKindItemPage({ params }: { params: Promise<{ id:
   const nextLabel = next ? (it.source === "purchase" ? PUR_LABELS : DON_LABELS)[next as never] : null;
   const executed = it.source === "purchase" && it.purStage !== "pending";
   const today = todayISO();
+  const parts = splitParts(it.item);
+  const splitRows = [...(parts.length > 1 ? parts.map((x, k) => ({ ...x, first: k === 0 })) : [{ item: it.item, qty: it.qty, first: true }]), { item: "", qty: 1, first: false }, { item: "", qty: 1, first: false }];
+  const cats = [...new Set([...st.inkindCats, it.category])];
   const stagesRow = (src: "donation" | "purchase") => {
     const list = src === "donation" ? DON_STAGES : PUR_STAGES;
     const labels: Record<string, string> = src === "donation" ? DON_LABELS : PUR_LABELS;
@@ -117,6 +120,34 @@ export default async function InKindItemPage({ params }: { params: Promise<{ id:
                   <label className="field"><span>سبب الإرجاع *</span><input name="note" required /></label>
                   {executed && <label className="field"><span>نتيجة المراجعة *</span><input name="review" placeholder="مثال: اتلغى طلب الشراء / المورد رجّع المبلغ" disabled={!can(u, "inkind.review")} /></label>}
                   <div><Submit className="btn secondary" disabled={executed && !can(u, "inkind.review")}>إرجاع للتبرعات</Submit></div>
+                </ActionForm>
+              </details>
+            )}
+            {it.status !== "cancelled" && (
+              <details className="box" open={parts.length > 1 && open}><summary>تقسيم البند لأصناف (تودو ليست){parts.length > 1 && <Badge tone="info" plain>{parts.length} أصناف</Badge>}</summary>
+                <ActionForm action={splitInKind}>
+                  <input type="hidden" name="id" value={it.id} />
+                  <p className="muted" style={{ marginTop: 8 }}>كل صنف بيبقى بند لوحده بيتعلّم لوحده. مثال: الثلاجة اتوفرت تبرع والغسالة لأ — خلّي الثلاجة «زي ما هو» وحوّل الغسالة للشراء. الصف الأول بيفضل البند ده نفسه، والصفوف الفاضية بتتساب.</p>
+                  <div style={{ overflowX: "auto", margin: "8px 0" }}><table className="ik-split">
+                    <thead><tr><th>الصنف</th><th>الكمية</th><th>نوع الخدمة</th><th>التكلفة</th><th>هيروح فين</th></tr></thead>
+                    <tbody>
+                      {splitRows.map((r, k) => (
+                        <tr key={k}>
+                          <td><input name={`item_${k}`} defaultValue={r.item} required={r.first} aria-label="الصنف" placeholder={r.first ? "" : "صنف إضافي (اختياري)"} /></td>
+                          <td><input type="number" name={`qty_${k}`} min={1} max={1000} defaultValue={r.qty} aria-label="الكمية" style={{ width: 70 }} /></td>
+                          <td><select name={`cat_${k}`} defaultValue={it.category} aria-label="نوع الخدمة">{cats.map((c) => <option key={c}>{c}</option>)}</select></td>
+                          <td><input type="number" name={`cost_${k}`} min={0} step="0.01" defaultValue={r.first && Number(it.cost) ? Number(it.cost) : ""} aria-label="التكلفة" style={{ width: 100 }} /></td>
+                          <td><select name={`dest_${k}`} defaultValue="same" aria-label="هيروح فين">
+                            <option value="same">زي ما هو ({stageLabel(it, true)})</option>
+                            {open && <option value="pending">بانتظار تخصيص التبرع</option>}
+                            {open && !it.noDecision && <option value="purchase">تحويل للشراء</option>}
+                          </select></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table></div>
+                  <label className="field"><span>ملاحظة</span><input name="note" placeholder="اختياري" /></label>
+                  <div><Submit>تقسيم البند</Submit></div>
                 </ActionForm>
               </details>
             )}

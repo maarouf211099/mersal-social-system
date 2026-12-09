@@ -28,7 +28,15 @@ export function MonthSelect({ value, options }: { value: string; options: { v: s
 export function SelectAll({ name, label = "تحديد الكل" }: { name: string; label?: string }) {
   return (
     <input type="checkbox" aria-label={label} title={label}
-      onChange={(e) => { e.currentTarget.form?.querySelectorAll<HTMLInputElement>(`input[type=checkbox][name="${name}"]`).forEach((c) => (c.checked = e.currentTarget.checked)); }} />
+      onChange={(e) => { e.currentTarget.form?.querySelectorAll<HTMLInputElement>(`input[type=checkbox][name="${name}"], input[type=checkbox][data-group]`).forEach((c) => (c.checked = e.currentTarget.checked)); }} />
+  );
+}
+
+/** يحدد أو يلغي كل checkboxes باسم معيّن جوه نفس الصف (أصناف قرار واحد) */
+export function GroupSelect({ name, label = "تحديد كل أصناف القرار" }: { name: string; label?: string }) {
+  return (
+    <input type="checkbox" aria-label={label} title={label} data-group=""
+      onChange={(e) => { e.currentTarget.closest("tr")?.querySelectorAll<HTMLInputElement>(`input[type=checkbox][name="${name}"]`).forEach((c) => (c.checked = e.currentTarget.checked)); }} />
   );
 }
 

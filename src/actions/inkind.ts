@@ -39,8 +39,9 @@ export async function advanceInKind(_p: State, f: FormData): Promise<State> {
     const ids = idsOf(f), date = dateIn(f), note = str(f, "note"), donor = str(f, "donor"), ref = str(f, "ref"), cost = costOf(f);
     const want = str(f, "stage"); // المرحلة المطلوبة (عشان التحديد الجماعي مايقفزش مرحلتين)
     const items = await prisma.inKindItem.findMany({ where: { id: { in: ids } } });
-    let n = 0;
+    let n = 0, moved = 0;
     const skipped: string[] = [];
+    const rest = str(f, "rest") === "1", doneDec = new Set<string>();
     await prisma.$transaction(async (tx) => {
       for (const it of items) {
         if (it.status !== "open") { skipped.push(`#${it.no}`); continue; }
@@ -59,11 +60,24 @@ export async function advanceInKind(_p: State, f: FormData): Promise<State> {
         await event(tx, it, u.id, nx.action, it.source, nx.stage, date, note, { donor: donor || undefined, ref: ref || undefined, cost });
         await op(tx, u.id, INKIND_OPS[nx.action as keyof typeof INKIND_OPS], it, date, `${it.item}${it.qty > 1 ? ` × ${it.qty}` : ""}${note ? ` — ${note}` : ""}`);
         n++;
+        doneDec.add(it.decisionId ?? "");
       }
       if (n) await logAudit(tx, u.id, "inkind_advance", items.map((i) => i.caseCode).slice(0, 20).join(","), { ids, stage: want, n });
+      // «تودو ليست»: اللي اتوفر اتعلّم، وباقي أصناف نفس القرار تتحول للشراء
+      if (n && rest && want === "allocated") {
+        doneDec.delete("");
+        const left = await tx.inKindItem.findMany({ where: { decisionId: { in: [...doneDec] }, id: { notIn: ids }, status: "open", source: "donation", donStage: "pending", noDecision: false } });
+        const now = new Date();
+        for (const it of left) {
+          await tx.inKindItem.update({ where: { id: it.id }, data: { source: "purchase", purStage: "pending", toPurchaseAt: now, autoPurchase: false } });
+          await event(tx, it, u.id, "rest_purchase", "purchase", "pending", now, note || "باقي أصناف القرار بعد تخصيص المتاح تبرع", { donStage: it.donStage });
+        }
+        moved = left.length;
+        if (moved) await logAudit(tx, u.id, "inkind_to_purchase", left.map((i) => i.caseCode).slice(0, 20).join(","), { n: moved, rest: true });
+      }
     }, { timeout: 60_000 });
     if (!n) fail(`مفيش بند اتنقل — البنود المحددة مش في المرحلة اللي قبلها${skipped.length ? ` (${skipped.slice(0, 8).join("، ")})` : ""}.`);
-    return `تم تسجيل المرحلة لـ${n} بند${skipped.length ? ` · اتخطّى ${skipped.length} (مش في نفس المرحلة)` : ""}.`;
+    return `تم تسجيل المرحلة لـ${n} بند${skipped.length ? ` · اتخطّى ${skipped.length} (مش في نفس المرحلة)` : ""}${moved ? ` · واتحول ${moved} صنف باقي من نفس القرارات للشراء` : ""}.`;
   });
 }
 
@@ -192,4 +206,53 @@ export async function reopenInKind(_p: State, f: FormData): Promise<State> {
 /** شريط الإجراء على المحدد في قوائم التبرعات والشراء */
 export async function bulkInKind(p: State, f: FormData): Promise<State> {
   return str(f, "op") === "to_purchase" ? toPurchase(p, f) : advanceInKind(p, f);
+}
+
+/** تقسيم بند لأصناف (تودو ليست): كل صنف بكميته ونوعه وتكلفته ووجهته —
+ *  «زي ما هو» (نفس المرحلة) · «بانتظار التخصيص» · «الشراء» (بنود القرارات بس) */
+export async function splitInKind(_p: State, f: FormData): Promise<State> {
+  return run("inkind", async (u) => {
+    const id = str(f, "id"), note = str(f, "note");
+    const it = await prisma.inKindItem.findUniqueOrThrow({ where: { id } });
+    if (it.status === "cancelled") fail("البند ملغي.");
+    const st = await getSettings();
+    const rows: { item: string; qty: number; category: string; cost: number | null; dest: string }[] = [];
+    for (let i = 0; i < 30; i++) {
+      const item = str(f, `item_${i}`);
+      if (!item) continue;
+      const qty = Math.floor(num(f, `qty_${i}`) || 1), c = num(f, `cost_${i}`), category = str(f, `cat_${i}`) || it.category, dest = str(f, `dest_${i}`) || "same";
+      if (qty < 1 || qty > 1000) fail(`الكمية في «${item}» من 1 لـ1000.`);
+      if (!Number.isNaN(c) && c < 0) fail("التكلفة مينفعش تكون بالسالب.");
+      if (category !== it.category && !st.inkindCats.includes(category)) fail(`نوع الخدمة «${category}» مش في القايمة.`);
+      if (!["same", "pending", "purchase"].includes(dest)) fail("اختار وجهة الصنف.");
+      if (dest === "purchase" && it.noDecision) fail("الطلب اللي من غير قرار مابيتحولش للشراء — اختار «بانتظار التخصيص».");
+      rows.push({ item, qty, category, cost: Number.isNaN(c) ? null : c, dest });
+    }
+    if (rows.length < 1) fail("اكتب صنف واحد على الأقل.");
+    if (it.status === "received" && rows.some((r) => r.dest !== "same") && !can(u, "inkind.review")) fail("البند اتسلم — تغيير مرحلة أصنافه محتاج صلاحية المراجعة (مشرف).");
+    const now = new Date();
+    const stageData = (dest: string): Prisma.InKindItemUncheckedUpdateInput => dest === "pending"
+      ? { source: "donation", donStage: "pending", purStage: "pending", status: "open", allocAt: null, donDispAt: null, orderAt: null, purDispAt: null, receivedAt: null, donor: "", purchaseRef: "", toPurchaseAt: null, autoPurchase: false }
+      : dest === "purchase"
+        ? { source: "purchase", donStage: "pending", purStage: "pending", status: "open", allocAt: null, donDispAt: null, orderAt: null, purDispAt: null, receivedAt: null, donor: "", purchaseRef: "", toPurchaseAt: now, autoPurchase: false }
+        : {};
+    const DEST: Record<string, string> = { same: "زي ما هو", pending: "بانتظار التخصيص", purchase: "تحويل للشراء" };
+    const made: number[] = [];
+    await prisma.$transaction(async (tx) => {
+      const [first, ...rest] = rows;
+      const d0 = stageData(first.dest);
+      await tx.inKindItem.update({ where: { id }, data: { item: first.item, qty: first.qty, category: first.category, ...(first.cost !== null ? { cost: first.cost } : {}), ...d0 } });
+      const src0 = (d0.source as InKindSrc | undefined) ?? it.source;
+      await event(tx, it, u.id, "split", src0, (src0 === "purchase" ? (d0.purStage as string) ?? it.purStage : (d0.donStage as string) ?? it.donStage), now, note,
+        { from: `${it.item}${it.qty > 1 ? ` × ${it.qty}` : ""}`, parts: rows.map((r) => `${r.item} × ${r.qty} (${DEST[r.dest]})`) });
+      const { id: _i, no: _n, entitlementId: _e, createdAt: _c, updatedAt: _u, cost: _cost, opId: _o, ...copy } = it;
+      for (const r of rest) {
+        const c = await tx.inKindItem.create({ data: { ...copy, item: r.item, qty: r.qty, category: r.category, cost: r.cost ?? 0, createdById: u.id, ...(stageData(r.dest) as object) } });
+        await event(tx, c, u.id, "split", c.source, c.source === "purchase" ? c.purStage : c.donStage, now, note, { from: `البند #${it.no} (${it.item})`, dest: DEST[r.dest] });
+        made.push(c.no);
+      }
+      await logAudit(tx, u.id, "inkind_split", it.caseCode, { no: it.no, parts: rows });
+    });
+    return rows.length > 1 ? `اتقسم البند #${it.no} لـ${rows.length} أصناف (الجديدة: ${made.map((x) => `#${x}`).join("، ")}).` : `اتعدل البند #${it.no}.`;
+  });
 }

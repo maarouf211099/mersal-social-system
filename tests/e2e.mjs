@@ -501,6 +501,17 @@ ok(await p.locator("tr", { hasText: "77777" }).filter({ hasText: "ثلاجة" })
 await p.locator("tr", { hasText: "77777" }).locator('input[name="ids"]').check();
 await p.locator('select[name="op"]').selectOption("to_purchase");
 ok((await submit("تحويل للشراء")).includes("بالتبرعات بس"), "الطلب بدون قرار مابيتحولش للشراء");
+// تودو ليست: تقسيم البند لأصناف — كل صنف بيتعلّم لوحده
+await go("/inkind/donation?dec=0");
+await p.locator("tr", { hasText: "77777" }).locator("a", { hasText: "ثلاجة" }).first().click(); await p.waitForURL(/\/inkind\/item\//); await p.waitForLoadState("networkidle");
+await p.locator("summary", { hasText: "تقسيم البند لأصناف" }).click();
+await p.locator('input[name="item_1"]').fill("غسالة");
+await p.locator('select[name="cat_1"]').selectOption("غسالات");
+await p.locator('select[name="dest_1"]').selectOption("pending");
+ok((await submit("تقسيم البند")).includes("اتقسم البند"), "تقسيم البند لأصناف");
+await go("/inkind/donation?dec=0");
+const todo = p.locator("tr", { hasText: "77777" });
+ok(await todo.count() === 1 && await todo.locator('input[name="ids"]').count() === 2, "القايمة تودو ليست: صف واحد للطلب وفيه الصنفين يتعلّموا");
 await go("/inkind/reports");
 ok((await p.locator("main").innerText()).includes("ثلاجات"), "تقرير العيني حسب نوع الخدمة");
 const ikx = await p.request.get(`${BASE}/api/inkind/export?view=report`);

@@ -5,16 +5,17 @@ import { can } from "@/lib/perms";
 import type { AppUser } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 import { daysLeft, itemInclude, itemWhere, type ItemFilter } from "@/lib/inkind";
-import { DON_LABELS, DON_SHORT, PUR_LABELS, PUR_SHORT } from "@/lib/inkind-const";
+import { DON_LABELS, DON_SHORT, PUR_LABELS, PUR_SHORT, stageLabel } from "@/lib/inkind-const";
 import { money } from "@/lib/format";
 import { todayISO } from "@/lib/months";
 import { qs } from "@/lib/page";
 import { bulkInKind, addInKind } from "@/actions/inkind";
 import { ActionForm, Submit } from "./forms";
-import { AutoSubmitSelect, SelectAll } from "./client";
+import { AutoSubmitSelect, GroupSelect, SelectAll } from "./client";
 import { InKindBulk } from "./InKindBulk";
 import { Badge, Table } from "./ui";
-import { D, DaysLeft, DecisionCell, InKindTabs, ItemCase, ItemName, StageBadgeIK } from "./InKind";
+import { D, DaysLeft, DecisionCell, InKindTabs, ItemCase } from "./InKind";
+import { fmtDate } from "@/lib/format";
 import { Icon } from "./icons";
 
 const PER = 100;
@@ -36,9 +37,16 @@ export async function InKindList({ source, u, sp }: { source: "donation" | "purc
   const [counts, total, rows, sum] = await Promise.all([
     Promise.all(stages.map((s) => prisma.inKindItem.count({ where: { AND: [base, stageWhere(s)] } }))),
     prisma.inKindItem.count({ where }),
-    prisma.inKindItem.findMany({ where, include: itemInclude, orderBy: stage === "received" ? [{ receivedAt: "desc" }, { no: "desc" }] : [{ startedAt: "asc" }, { no: "asc" }], skip: (page - 1) * PER, take: PER }),
+    prisma.inKindItem.findMany({ where, include: itemInclude, orderBy: stage === "received" ? [{ receivedAt: "desc" }, { no: "desc" }] : [{ startedAt: "asc" }, { decisionId: "asc" }, { no: "asc" }], skip: (page - 1) * PER, take: PER }),
     prisma.inKindItem.aggregate({ where, _sum: { qty: true, cost: true } }),
   ]);
+  const groups = new Map<string, typeof rows>();
+  for (const r of rows) { const k = r.decisionId ?? `c:${r.caseCode}`; groups.set(k, [...(groups.get(k) ?? []), r]); }
+  const decIds = [...new Set(rows.map((r) => r.decisionId).filter((x): x is string => !!x))];
+  const rest = decIds.length ? await prisma.inKindItem.findMany({
+    where: { decisionId: { in: decIds }, id: { notIn: rows.map((r) => r.id) }, status: { not: "cancelled" } },
+    select: { id: true, no: true, item: true, qty: true, source: true, donStage: true, purStage: true, status: true, decisionId: true }, orderBy: { no: "asc" },
+  }) : [];
   const known = new Set((await prisma.case.findMany({ where: { code: { in: [...new Set(rows.map((r) => r.caseCode))] } }, select: { code: true } })).map((c) => c.code));
   const pages = Math.ceil(total / PER);
   const keep = { q: sp.q, cat: sp.cat, dec: sp.dec, late: sp.late };
@@ -82,33 +90,58 @@ export async function InKindList({ source, u, sp }: { source: "donation" | "purc
       <ActionForm action={bulkInKind}>
         <div className="card">
           <div className="toolbar" style={{ marginBottom: 6 }}>
-            <span className="muted"><b>{long[stage]}</b> · {total} بند · الكمية {sum._sum.qty ?? 0}{Number(sum._sum.cost ?? 0) > 0 && <> · التكلفة {money(sum._sum.cost)} جنيه</>}</span>
+            <span className="muted"><b>{long[stage]}</b> · {total} صنف في {groups.size}{pages > 1 ? "+" : ""} {source === "donation" ? "قرار/طلب" : "قرار"} · الكمية {sum._sum.qty ?? 0}{Number(sum._sum.cost ?? 0) > 0 && <> · التكلفة {money(sum._sum.cost)} جنيه</>}</span>
           </div>
           {editable && rows.length > 0 && (
             <InKindBulk nextLabel={next ? `${long[next]} للمحدد` : null} stage={next ?? ""} source={source} today={today}
-              canPurchase={source === "donation" && (stage === "pending" || stage === "allocated")} />
+              canPurchase={source === "donation" && (stage === "pending" || stage === "allocated")} canRest={source === "donation" && stage === "pending"} />
           )}
-          <Table wide heads={[...(editable ? [<SelectAll key="a" name="ids" />] : []), "الحالة", "الصنف", "القرار", "المرحلة", source === "donation" ? "المتبرع" : "طلب الشراء", "التواريخ", "التكلفة"]}
+          <Table wide heads={[...(editable ? [<SelectAll key="a" name="ids" />] : []), "الحالة", "القرار", "الأصناف (علّم اللي هتنفذه)", "باقي أصناف القرار"]}
             empty="مفيش بنود في المرحلة دي.">
-            {rows.map((it) => (
-              <tr key={it.id}>
-                {editable && <td><input type="checkbox" name="ids" value={it.id} aria-label="تحديد" /></td>}
-                <td className="nowrap"><ItemCase it={it} known={known.has(it.caseCode)} /></td>
-                <td><ItemName it={it} /></td>
-                <td className="clip"><DecisionCell d={it.decision} line={it.line} /></td>
-                <td className="nowrap"><StageBadgeIK it={it} />{it.autoPurchase && source === "purchase" && <span className="cell-sub"><Badge tone="warn" plain>تحويل تلقائي</Badge></span>}<DaysLeft n={daysLeft(it, st.inkindDays)} /></td>
-                <td>{source === "donation" ? it.donor || <span className="muted">—</span> : it.purchaseRef ? <span className="num">{it.purchaseRef}</span> : <span className="muted">—</span>}</td>
-                <td className="nowrap" style={{ fontSize: 12.5 }}>
-                  {source === "donation" ? <>
-                    <div>التخصيص: <D d={it.allocAt} /></div><div>مع الحركة: <D d={it.donDispAt} /></div>
-                  </> : <>
-                    <div>طلب الشراء: <D d={it.orderAt} /></div><div>مع الحركة: <D d={it.purDispAt} /></div>
-                  </>}
-                  <div>الاستلام: <D d={it.receivedAt} /></div>
-                </td>
-                <td className="nowrap">{Number(it.cost) ? money(it.cost) : <span className="muted">—</span>}</td>
-              </tr>
-            ))}
+            {[...groups.entries()].map(([k, items]) => {
+              const first = items[0];
+              const others = first.decisionId ? rest.filter((r) => r.decisionId === first.decisionId) : [];
+              return (
+                <tr key={k}>
+                  {editable && <td>{items.length > 1 && <GroupSelect name="ids" />}</td>}
+                  <td className="nowrap"><ItemCase it={first} known={known.has(first.caseCode)} /></td>
+                  <td className="clip"><DecisionCell d={first.decision} line={first.line} /></td>
+                  <td>
+                    <div className="ik-todo">
+                      {items.map((it) => {
+                        const dates = source === "donation"
+                          ? [["التخصيص", it.allocAt], ["مع الحركة", it.donDispAt], ["الاستلام", it.receivedAt]]
+                          : [["طلب الشراء", it.orderAt], ["مع الحركة", it.purDispAt], ["الاستلام", it.receivedAt]];
+                        const Tag = editable ? "label" : "div";
+                        return (
+                          <Tag key={it.id} className="ik-todo-item">
+                            {editable && <input type="checkbox" name="ids" value={it.id} aria-label={`تحديد ${it.item}`} />}
+                            <div style={{ flex: 1 }}>
+                              <Link href={`/inkind/item/${it.id}`} className="strong">{it.item}{it.qty > 1 && <span className="num"> × {it.qty}</span>}</Link>
+                              <div className="ik-meta">
+                                <Badge plain>{it.category}</Badge><span className="num">#{it.no}</span>
+                                {it.autoPurchase && source === "purchase" && <Badge tone="warn" plain>تحويل تلقائي</Badge>}
+                                {source === "donation" && it.donor && <span>المتبرع: {it.donor}</span>}
+                                {source === "purchase" && it.purchaseRef && <span>طلب الشراء: <span className="num">{it.purchaseRef}</span></span>}
+                                {dates.filter(([, d]) => d).map(([l, d]) => <span key={l as string}>{l as string}: <span className="num">{fmtDate(d as Date)}</span></span>)}
+                                {Number(it.cost) > 0 && <span>التكلفة: <span className="num">{money(it.cost)}</span></span>}
+                              </div>
+                              {it.details && <div className="ik-meta">{it.details}</div>}
+                              <DaysLeft n={daysLeft(it, st.inkindDays)} />
+                            </div>
+                          </Tag>
+                        );
+                      })}
+                    </div>
+                  </td>
+                  <td className="ik-rest">
+                    {others.length ? others.map((o) => (
+                      <div key={o.id}><Link href={`/inkind/item/${o.id}`}>{o.item}{o.qty > 1 ? ` × ${o.qty}` : ""}</Link> — {o.status === "received" ? "✓ اتسلم" : stageLabel(o, true)}</div>
+                    )) : <span className="muted">—</span>}
+                  </td>
+                </tr>
+              );
+            })}
           </Table>
           {pages > 1 && (
             <div className="pager">

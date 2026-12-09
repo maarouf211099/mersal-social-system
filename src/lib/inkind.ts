@@ -4,7 +4,7 @@ import { prisma } from "./prisma";
 import { getSettings } from "./settings";
 import { addDays } from "./action";
 import { addMonths, currentMonth } from "./months";
-import { isAvailable, stageLabel, type InKindSrc, type InKindStat } from "./inkind-const";
+import { isAvailable, splitParts, stageLabel, type InKindSrc, type InKindStat } from "./inkind-const";
 
 /** الخدمات اللي بتروح «العيني» بدل دورة الصرف: العيني اللي مرة واحدة (الشهري زي الفوط بيفضل في دورة الصرف) */
 export const INKIND_SERVICE = { kind: "in_kind" as const, cycle: "once" as const };
@@ -52,8 +52,32 @@ function startOf(startMonth: string) {
 const EVERY_MS = 2 * 60_000;
 let last = 0;
 let running: Promise<SyncResult> | null = null;
-export type SyncResult = { created: number; moved: number; received: number; auto: number; cancelled: number };
-const ZERO: SyncResult = { created: 0, moved: 0, received: 0, auto: 0, cancelled: 0 };
+export type SyncResult = { created: number; moved: number; received: number; auto: number; cancelled: number; split: number };
+const ZERO: SyncResult = { created: 0, moved: 0, received: 0, auto: 0, cancelled: 0, split: 0 };
+
+const SPLIT_FLAG = "inkind_split_v1";
+async function splitUntouched(cats: string[]): Promise<number> {
+  if (await prisma.setting.findUnique({ where: { key: SPLIT_FLAG } })) return 0;
+  const items = await prisma.inKindItem.findMany({ where: { lineId: { not: null }, events: { none: { userId: { not: null } } } } });
+  let n = 0;
+  for (const it of items) {
+    const parts = splitParts(it.item);
+    if (parts.length < 2) continue;
+    const catOf = (t: string) => { const c = guessCategory(cats, "", t); return c !== "أخرى" ? c : it.category; };
+    await prisma.$transaction(async (tx) => {
+      await tx.inKindItem.update({ where: { id: it.id }, data: { item: parts[0].item, qty: parts[0].qty, category: catOf(parts[0].item) } });
+      await tx.inKindEvent.create({ data: { itemId: it.id, action: "split", source: it.source, stage: it.source === "purchase" ? it.purStage : it.donStage, date: new Date(), note: `اتقسم تلقائي لـ${parts.length} أصناف (كان: ${it.item})` } });
+      for (const p of parts.slice(1)) {
+        const { id: _id, no: _no, entitlementId: _e, createdAt: _c, updatedAt: _u, cost: _cost, ...rest } = it;
+        const c = await tx.inKindItem.create({ data: { ...rest, item: p.item, qty: p.qty, category: catOf(p.item) } });
+        await tx.inKindEvent.create({ data: { itemId: c.id, action: "split", source: c.source, stage: c.source === "purchase" ? c.purStage : c.donStage, date: new Date(), note: `صنف من البند #${it.no} (${it.item})` } });
+      }
+    });
+    n++;
+  }
+  await prisma.setting.create({ data: { key: SPLIT_FLAG, value: { at: new Date().toISOString(), split: n } } }).catch(() => {});
+  return n;
+}
 
 /**
  * العيني بيمشي لوحده:
@@ -93,25 +117,32 @@ async function doSync(): Promise<SyncResult> {
       const unsent = ents.filter((e) => !e.sentAt && !e.legacySent);
       const extra = [l.category, l.note].filter(Boolean).join(" · ");
       const category = guessCategory(st.inkindCats, l.service.name, extra, l.decision.text);
+      const name = itemName(l.service.name, l.category, l.note);
+      const fromNote = name === l.note.replace(/^\s*تفصيل\s+(ال)?عيني\s*[:：-]?\s*/, "").trim();
+      // الأصناف اللي في سطر واحد («سرير ومرتبة + غسالة») بتتقسم بنود منفصلة — كل صنف يتخصص أو يتشري لوحده
+      const parts = fromNote ? splitParts(name) : [{ item: name, qty: 1 }];
       const base = {
         caseCode: l.caseCode, caseName: names.get(l.caseCode) ?? "", lineId: l.id, decisionId: l.decisionId,
-        category, item: itemName(l.service.name, l.category, l.note),
         // التفاصيل: الملاحظة لو ماتحطتش في اسم الصنف (طويلة) + المستفيد
-        details: [itemName(l.service.name, l.category, l.note) === l.note.replace(/^\s*تفصيل\s+(ال)?عيني\s*[:：-]?\s*/, "").trim() ? "" : l.note, l.beneficiary && `المستفيد: ${l.beneficiary}`].filter(Boolean).join(" · "),
-        qty: 1, startedAt: startOf(l.startMonth),
+        details: [fromNote ? "" : l.note, l.beneficiary && `المستفيد: ${l.beneficiary}`].filter(Boolean).join(" · "),
+        startedAt: startOf(l.startMonth),
       };
+      const catOf = (t: string) => { const c = guessCategory(st.inkindCats, "", t); return c !== "أخرى" ? c : category; };
       const made = await prisma.$transaction(async (tx) => {
         // قفل على الخدمة عشان عمليتين مايعملوش بندين لنفس الخدمة في نفس اللحظة
         await tx.$queryRaw`SELECT id FROM "DecisionLine" WHERE id = ${l.id} FOR UPDATE`;
         if (await tx.inKindItem.count({ where: { lineId: l.id } })) return false;
-        if (got) {
-          const at = got.followAt ?? got.sentAt ?? got.createdAt;
-          const it = await tx.inKindItem.create({ data: { ...base, entitlementId: got.id, status: "received", donStage: "received", donDispAt: got.sentAt, receivedAt: at } });
-          await tx.inKindEvent.create({ data: { itemId: it.id, action: "receive", source: "donation", stage: "received", date: at, note: "اتسلمت من دورة الصرف قبل نقل العيني" } });
-          r.received++;
-        } else {
-          const it = await tx.inKindItem.create({ data: { ...base, entitlementId: sent?.id ?? null, ...(sent ? { donStage: "dispatched", donDispAt: sent.sentAt } : {}) } });
-          await tx.inKindEvent.create({ data: { itemId: it.id, action: "create", source: "donation", stage: it.donStage, date: today, note: sent ? "اتسلّمت للحركة من دورة الصرف — مستنية تأكيد الاستلام" : "من القرار" } });
+        for (const [k, p] of parts.entries()) {
+          const one = { ...base, item: p.item, qty: p.qty, category: parts.length > 1 ? catOf(p.item) : category };
+          if (got) {
+            const at = got.followAt ?? got.sentAt ?? got.createdAt;
+            const it = await tx.inKindItem.create({ data: { ...one, entitlementId: k === 0 ? got.id : null, status: "received", donStage: "received", donDispAt: got.sentAt, receivedAt: at } });
+            await tx.inKindEvent.create({ data: { itemId: it.id, action: "receive", source: "donation", stage: "received", date: at, note: "اتسلمت من دورة الصرف قبل نقل العيني" } });
+            r.received++;
+          } else {
+            const it = await tx.inKindItem.create({ data: { ...one, entitlementId: k === 0 ? sent?.id ?? null : null, ...(sent ? { donStage: "dispatched", donDispAt: sent.sentAt } : {}) } });
+            await tx.inKindEvent.create({ data: { itemId: it.id, action: "create", source: "donation", stage: it.donStage, date: today, note: sent ? "اتسلّمت للحركة من دورة الصرف — مستنية تأكيد الاستلام" : parts.length > 1 ? `من القرار (صنف ${k + 1} من ${parts.length})` : "من القرار" } });
+          }
         }
         if (unsent.length) {
           await tx.entitlement.updateMany({ where: { id: { in: unsent.map((e) => e.id) } }, data: { stoppedAt: today, stoppedReason: "اتنقلت لـ«العيني» (تخصيص التبرعات)" } });
@@ -123,17 +154,24 @@ async function doSync(): Promise<SyncResult> {
     }
   }
 
+  // 1ب) مرة واحدة: البنود اللي اتعملت قبل التقسيم ومحدش لمسها → أصناف منفصلة
+  r.split = await splitUntouched(st.inkindCats);
+
   // 2) المتابعة في دورة الصرف أكدت الاستلام
-  const linked = await prisma.inKindItem.findMany({ where: { status: "open", entitlementId: { not: null } }, select: { id: true, source: true, entitlementId: true } });
+  const linked = await prisma.inKindItem.findMany({ where: { status: "open", entitlementId: { not: null } }, select: { id: true, source: true, entitlementId: true, lineId: true } });
   if (linked.length) {
     const done = await prisma.entitlement.findMany({ where: { id: { in: linked.map((x) => x.entitlementId!) }, followResult: "received" }, select: { id: true, followAt: true } });
     for (const e of done) {
       const it = linked.find((x) => x.entitlementId === e.id)!;
       const at = e.followAt ?? today;
-      await prisma.$transaction([
-        prisma.inKindItem.update({ where: { id: it.id }, data: { status: "received", receivedAt: at, ...(it.source === "purchase" ? { purStage: "received" } : { donStage: "received" }) } }),
-        prisma.inKindEvent.create({ data: { itemId: it.id, action: "receive", source: it.source, stage: "received", date: at, note: "تأكيد الاستلام من مكالمة المتابعة" } }),
-      ]);
+      // البند وباقي أصناف نفس الخدمة اللي كانت اتسلّمت للحركة معاه من دورة الصرف
+      const same = await prisma.inKindItem.findMany({ where: { OR: [{ id: it.id }, { lineId: it.lineId ?? "_", status: "open", source: "donation", donStage: "dispatched", entitlementId: null }] }, select: { id: true, source: true } });
+      for (const x of same) {
+        await prisma.$transaction([
+          prisma.inKindItem.update({ where: { id: x.id }, data: { status: "received", receivedAt: at, ...(x.source === "purchase" ? { purStage: "received" } : { donStage: "received" }) } }),
+          prisma.inKindEvent.create({ data: { itemId: x.id, action: "receive", source: x.source, stage: "received", date: at, note: "تأكيد الاستلام من مكالمة المتابعة" } }),
+        ]);
+      }
       r.received++;
     }
   }
@@ -165,7 +203,7 @@ async function doSync(): Promise<SyncResult> {
     r.cancelled++;
   }
 
-  if (r.created || r.auto || r.received || r.cancelled) console.log(`[inkind] created ${r.created} (ents stopped ${r.moved}) · received ${r.received} · auto→purchase ${r.auto} · cancelled ${r.cancelled}`);
+  if (r.created || r.auto || r.received || r.cancelled || r.split) console.log(`[inkind] created ${r.created} (ents stopped ${r.moved}) · received ${r.received} · auto→purchase ${r.auto} · cancelled ${r.cancelled} · split ${r.split}`);
   return r;
 }
 

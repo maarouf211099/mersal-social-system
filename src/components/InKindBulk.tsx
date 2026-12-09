@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Submit } from "./forms";
 
 /** الإجراء على البنود المحددة: المرحلة الجاية (بتاريخ وتفاصيل) أو التحويل للشراء */
-export function InKindBulk({ nextLabel, stage, source, canPurchase, today }: { nextLabel: string | null; stage: string; source: "donation" | "purchase"; canPurchase: boolean; today: string }) {
+export function InKindBulk({ nextLabel, stage, source, canPurchase, canRest = false, today }: { nextLabel: string | null; stage: string; source: "donation" | "purchase"; canPurchase: boolean; canRest?: boolean; today: string }) {
   const [op, setOp] = useState(nextLabel ? "advance" : "to_purchase");
   if (!nextLabel && !canPurchase) return null;
   return (
@@ -23,6 +23,9 @@ export function InKindBulk({ nextLabel, stage, source, canPurchase, today }: { n
         <label className="field"><span>التكلفة (لكل بند)</span><input type="number" name="cost" min={0} step="0.01" placeholder="اختياري" style={{ width: 120 }} /></label>
       </>}
       <label className="field grow"><span>{op === "advance" ? "التفاصيل" : "السبب"}</span><input name="note" placeholder={op === "advance" ? "تفاصيل الإجراء (اختياري)" : "ليه بيتحول للشراء"} /></label>
+      {op === "advance" && canRest && (
+        <label className="check" style={{ flexBasis: "100%" }}><input type="checkbox" name="rest" value="1" /> وحوّل باقي أصناف نفس القرارات (اللي ماتعلّمتش) لدورة الشراء</label>
+      )}
       <div className="auto"><Submit className="btn primary">{op === "advance" ? nextLabel : "تحويل للشراء"}</Submit></div>
     </div>
   );
