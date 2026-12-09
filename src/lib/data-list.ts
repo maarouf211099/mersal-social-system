@@ -2,17 +2,25 @@ import "server-only";
 import { prisma } from "./prisma";
 import { loadEnts, type Ent } from "./entitlements";
 import { getSettings } from "./settings";
-import { monthWithDeferred } from "./cycle-list";
+import { ACTIVE_SERVICE, monthWithDeferred } from "./cycle-list";
+import { addMonths, currentMonth } from "./months";
 import { RECV_LINE_MISSING_WHERE } from "./recv";
 
 export type DataRow = { code: string; name: string; phone: string; missing: string[]; stage: "missing" | "needconf"; ents: Ent[]; tries: number; lastTry: Date | null; assignee: string | null; taskId: string | null };
 
-/** «استكمال البيانات»: حالات عندها استحقاق (الشهر أو مؤجل) وبيانات استلامها ناقصة أو محتاجة تأكيد */
+/** «كل الشهور» في استكمال البيانات */
+export const ALL_MONTHS = "all";
+
+/** «استكمال البيانات»: حالات عندها استحقاق (الشهر أو مؤجل) وبيانات استلامها ناقصة أو محتاجة تأكيد.
+ *  m = "all": كل اللي لسه ماتبعتش (أي شهر لحد الشهر الجاي) */
 export async function dataList(m: string): Promise<DataRow[]> {
   const st = await getSettings();
   // فلترة مبدئية في القاعدة: الخدمات اللي ناقصها أساسي (حسب نوعها) أو مفيش هاتف خالص — وبعدين المرحلة بالظبط
+  const monthScope = m === ALL_MONTHS
+    ? { month: { lte: addMonths(currentMonth(), 1) }, sentAt: null, legacySent: false, stoppedAt: null, ...ACTIVE_SERVICE }
+    : monthWithDeferred(m);
   const maybeMissing = { legacySent: false, OR: [{ line: RECV_LINE_MISSING_WHERE }, { case: { phone: "" }, line: { recvPhone: "" } }] };
-  const ents = (await loadEnts({ AND: [monthWithDeferred(m), maybeMissing] }, st.followDays)).filter((e) => e.stage === "missing");
+  const ents = (await loadEnts({ AND: [monthScope, maybeMissing] }, st.followDays)).filter((e) => e.stage === "missing");
   const byCase = new Map<string, Ent[]>();
   ents.forEach((e) => byCase.set(e.caseCode, [...(byCase.get(e.caseCode) ?? []), e]));
   const codes = [...byCase.keys()];
@@ -37,4 +45,15 @@ export async function dataList(m: string): Promise<DataRow[]> {
     const missing = svcs.size > 1 ? [...new Set(list.map((x) => `${x.serviceName}: ${x.missing.join("، ")}`))] : e.missing;
     return { code, name: e.case.name, phone: e.case.phone, missing, stage: "missing", ents: list, tries, lastTry, assignee: t?.assigneeId ?? null, taskId: t?.id ?? null } as DataRow;
   }).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** فلاتر شاشة «استكمال البيانات» والتصدير (نفس المنطق في الاتنين) */
+export function dataFilter(rows: DataRow[], f: { who?: string; svc?: string; tries?: string; q?: string; view?: string }) {
+  const q = (f.q ?? "").trim();
+  return rows.filter((r) =>
+    (!f.who || (f.who === "_none" ? !r.assignee : r.assignee === f.who)) &&
+    (!f.svc || r.ents.some((e) => e.serviceName === f.svc)) &&
+    (!f.tries || (f.tries === "any" ? r.tries >= 1 : f.tries === "3" ? r.tries >= 3 : r.tries === Number(f.tries))) &&
+    (!q || r.code.includes(q) || r.name.includes(q) || r.phone.includes(q)) &&
+    (!f.view || f.view === "all" || (f.view === "noans" ? r.tries >= 3 : r.stage === f.view && r.tries < 3)));
 }

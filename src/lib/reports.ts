@@ -9,7 +9,7 @@ import { userNames } from "./users";
 import { cycleList, cycleRow, CYCLE_HEADS, batchCodes, fullOf } from "./cycle-list";
 import { casesSheet, readCaseFilter } from "./cases-list";
 import { closedLines, closingCandidates, closingSheet } from "./closing";
-import { dataList } from "./data-list";
+import { ALL_MONTHS, dataFilter, dataList } from "./data-list";
 
 const KIND_LABELS: Record<string, string> = { financial: "مالي", card: "كارت", in_kind: "عيني", service: "خدمات" };
 import { RENEWAL_LABELS, OP_STATUS_LABELS } from "./constants";
@@ -19,12 +19,13 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
   const st = await getSettings();
   const names = await userNames();
   if (kind === "data") {
-    const view = extra.view || "all";
-    const who = extra.who || "";
-    const rows = (await dataList(m)).filter((r) => !who || (who === "_none" ? !r.assignee : r.assignee === who)).filter((r) => view === "all" || (view === "noans" ? r.tries >= 3 : r.stage === view && r.tries < 3));
-    return { name: `استكمال-البيانات-${m}`, title: `مؤسسة مرسال · الإدارة الاجتماعية — استكمال بيانات الاستلام · ${fmtMonth(m)} · ${rows.length} حالة`,
+    const isAll = extra.m === ALL_MONTHS;
+    const dm = isAll ? ALL_MONTHS : m;
+    const rows = dataFilter(await dataList(dm), { view: extra.view || "all", who: extra.who, svc: extra.svc, tries: extra.tries, q: extra.q });
+    const label = isAll ? "كل الشهور" : fmtMonth(m);
+    return { name: `استكمال-البيانات-${isAll ? "كل-الشهور" : m}`, title: `مؤسسة مرسال · الإدارة الاجتماعية — استكمال بيانات الاستلام · ${label}${extra.svc ? ` · ${extra.svc}` : ""} · ${rows.length} حالة`,
       rows: [["الكود", "الاسم", "رقم الهاتف", "الناقص", "الخدمات", "محاولات بدون رد", "آخر محاولة", "المسؤول"],
-        ...rows.map((r) => [r.code, r.name, r.phone, r.missing.join("، "), r.ents.map((e) => e.serviceName + (e.month !== m ? ` (مؤجل ${fmtMonth(e.month)})` : "")).join(" + "), r.tries, r.lastTry ? fmtTs(r.lastTry) : "", r.assignee ? names.name(r.assignee) : ""])] };
+        ...rows.map((r) => [r.code, r.name, r.phone, r.missing.join("، "), r.ents.map((e) => e.serviceName + (isAll ? ` (${fmtMonth(e.month)})` : e.month !== m ? ` (مؤجل ${fmtMonth(e.month)})` : "")).join(" + "), r.tries, r.lastTry ? fmtTs(r.lastTry) : "", r.assignee ? names.name(r.assignee) : ""])] };
   }
   if (kind === "closing") {
     if (extra.view === "closed") {
