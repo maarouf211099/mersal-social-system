@@ -127,20 +127,26 @@ export async function toPurchase(_p: State, f: FormData): Promise<State> {
  *  لو الشراء اتنفذ (اتعمل طلب شراء أو بعده) → لازم مراجعة (صلاحية + سبب المراجعة) */
 export async function toDonation(_p: State, f: FormData): Promise<State> {
   return run("inkind", async (u) => {
-    const id = str(f, "id"), note = str(f, "note"), review = str(f, "review");
+    const ids = idsOf(f), note = str(f, "note"), review = str(f, "review");
     if (!note) fail("اكتب سبب الإرجاع.");
-    const it = await prisma.inKindItem.findUniqueOrThrow({ where: { id } });
-    if (it.status !== "open" || it.source !== "purchase") fail("البند مش في دورة الشراء.");
-    const executed = it.purStage !== "pending";
-    if (executed && !can(u, "inkind.review")) fail("الشراء اتنفذ بالفعل — الإرجاع للتبرعات محتاج مراجعة مشرف (صلاحية المراجعة).");
-    if (executed && !review) fail("الشراء اتنفذ بالفعل — اكتب نتيجة المراجعة (إلغاء طلب الشراء / المرتجع…).");
+    const items = await prisma.inKindItem.findMany({ where: { id: { in: ids } } });
+    const ok = items.filter((it) => it.status === "open" && it.source === "purchase");
+    if (!ok.length) fail("البنود المحددة مش في دورة الشراء.");
+    const executed = ok.filter((it) => it.purStage !== "pending");
+    if (executed.length && !can(u, "inkind.review")) fail(`الشراء اتنفذ بالفعل في ${executed.map((i) => `#${i.no}`).join("، ")} — الإرجاع للتبرعات محتاج مراجعة مشرف (صلاحية المراجعة).`);
+    if (executed.length && !review) fail("الشراء اتنفذ بالفعل — اكتب نتيجة المراجعة (إلغاء طلب الشراء / المرتجع…).");
     const now = new Date();
     await prisma.$transaction(async (tx) => {
-      await tx.inKindItem.update({ where: { id }, data: { source: "donation", purStage: "pending", orderAt: null, purDispAt: null, startedAt: now } });
-      await event(tx, it, u.id, "to_donation", "donation", it.donStage, now, note, { purStage: it.purStage, purchaseRef: it.purchaseRef || undefined, review: review || undefined });
-      await logAudit(tx, u.id, "inkind_to_donation", it.caseCode, { no: it.no, purStage: it.purStage, note, review });
-    });
-    return `البند رجع لتخصيص التبرعات (${DON_SHORT[it.donStage as never] ?? it.donStage}) بمدة تخصيص جديدة.`;
+      for (const it of ok) {
+        await tx.inKindItem.update({ where: { id: it.id }, data: { source: "donation", purStage: "pending", orderAt: null, purDispAt: null, startedAt: now, autoPurchase: false } });
+        await event(tx, it, u.id, "to_donation", "donation", it.donStage, now, note, { purStage: it.purStage, purchaseRef: it.purchaseRef || undefined, review: it.purStage !== "pending" ? review || undefined : undefined });
+      }
+      await logAudit(tx, u.id, "inkind_to_donation", ok.map((i) => i.caseCode).slice(0, 20).join(","), { nos: ok.map((i) => i.no), note, review });
+    }, { timeout: 60_000 });
+    const skip = items.length - ok.length;
+    return ok.length === 1
+      ? `البند رجع لتخصيص التبرعات (${DON_SHORT[ok[0].donStage as never] ?? ok[0].donStage}) بمدة تخصيص جديدة.${skip ? ` · ${skip} مش في الشراء` : ""}`
+      : `رجع ${ok.length} بند لتخصيص التبرعات بمدة تخصيص جديدة${skip ? ` · ${skip} مش في الشراء` : ""}.`;
   });
 }
 
@@ -205,7 +211,8 @@ export async function reopenInKind(_p: State, f: FormData): Promise<State> {
 
 /** شريط الإجراء على المحدد في قوائم التبرعات والشراء */
 export async function bulkInKind(p: State, f: FormData): Promise<State> {
-  return str(f, "op") === "to_purchase" ? toPurchase(p, f) : advanceInKind(p, f);
+  const op = str(f, "op");
+  return op === "to_purchase" ? toPurchase(p, f) : op === "to_donation" ? toDonation(p, f) : advanceInKind(p, f);
 }
 
 /** تقسيم بند لأصناف (تودو ليست): كل صنف بكميته ونوعه وتكلفته ووجهته —

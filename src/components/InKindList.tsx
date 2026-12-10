@@ -94,7 +94,8 @@ export async function InKindList({ source, u, sp }: { source: "donation" | "purc
           </div>
           {editable && rows.length > 0 && (
             <InKindBulk nextLabel={next ? `${long[next]} للمحدد` : null} stage={next ?? ""} source={source} today={today}
-              canPurchase={source === "donation" && (stage === "pending" || stage === "allocated")} canRest={source === "donation" && stage === "pending"} />
+              canPurchase={source === "donation" && (stage === "pending" || stage === "allocated")} canRest={source === "donation" && stage === "pending"}
+              canDonation={source === "purchase"} needReview={source === "purchase" && stage !== "pending"} canReview={can(u, "inkind.review")} />
           )}
           <Table wide heads={[...(editable ? [<SelectAll key="a" name="ids" />] : []), "الحالة", "القرار", "الأصناف (علّم اللي هتنفذه)", "باقي أصناف القرار"]}
             empty="مفيش بنود في المرحلة دي.">
