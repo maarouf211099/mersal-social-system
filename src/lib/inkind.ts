@@ -42,10 +42,14 @@ export function itemName(serviceName: string, category: string, note: string) {
   return (n.length && n.length <= 80 ? n : "") || category || serviceName;
 }
 
-/** بداية مدة التخصيص: لحظة التسجيل أو أول شهر القرار لو لسه ما بدأش */
-function startOf(startMonth: string) {
-  const d = new Date(`${startMonth}-01T00:00:00Z`);
-  return isNaN(d.getTime()) || d.getTime() < Date.now() ? new Date() : d;
+/** مدة التخصيص (40 يوم) بتتحسب من تاريخ القرار — مش من وقت تسجيل البند في السيستم.
+ *  بتتظبط لكل البنود (حتى القديمة) إلا اللي اترجعت من الشراء أو اتفتحت تاني (دي بتاخد مدة جديدة من وقتها). */
+async function alignStart(): Promise<number> {
+  return prisma.$executeRaw`
+    UPDATE "InKindItem" i SET "startedAt" = d."issueDate", "updatedAt" = now()
+    FROM "Decision" d
+    WHERE i."decisionId" = d.id AND i."startedAt" <> d."issueDate"
+      AND NOT EXISTS (SELECT 1 FROM "InKindEvent" e WHERE e."itemId" = i.id AND e.action IN ('to_donation', 'reopen'))`;
 }
 
 // ───────────── المزامنة ─────────────
@@ -105,7 +109,7 @@ async function doSync(): Promise<SyncResult> {
     // القرارات القديمة اللي خلصت مدتها من زمان ومالهاش استحقاقات مابتتنقلش
     where: { service: INKIND_SERVICE, status: "active", stoppedAt: null, decision: { status: "active" }, inKind: { none: {} },
       OR: [{ endMonth: { gte: addMonths(currentMonth(), -3) } }, { entitlements: { some: { stoppedAt: null } } }] },
-    include: { service: { select: { name: true } }, decision: { select: { id: true, text: true } }, entitlements: { select: { id: true, sentAt: true, legacySent: true, followResult: true, followAt: true, stoppedAt: true, createdAt: true } } },
+    include: { service: { select: { name: true } }, decision: { select: { id: true, text: true, issueDate: true } }, entitlements: { select: { id: true, sentAt: true, legacySent: true, followResult: true, followAt: true, stoppedAt: true, createdAt: true } } },
     take: 2000,
   });
   if (lines.length) {
@@ -125,7 +129,7 @@ async function doSync(): Promise<SyncResult> {
         caseCode: l.caseCode, caseName: names.get(l.caseCode) ?? "", lineId: l.id, decisionId: l.decisionId,
         // التفاصيل: الملاحظة لو ماتحطتش في اسم الصنف (طويلة) + المستفيد
         details: [fromNote ? "" : l.note, l.beneficiary && `المستفيد: ${l.beneficiary}`].filter(Boolean).join(" · "),
-        startedAt: startOf(l.startMonth),
+        startedAt: l.decision.issueDate,
       };
       const catOf = (t: string) => { const c = guessCategory(st.inkindCats, "", t); return c !== "أخرى" ? c : category; };
       const made = await prisma.$transaction(async (tx) => {
@@ -176,7 +180,8 @@ async function doSync(): Promise<SyncResult> {
     }
   }
 
-  // 3) التحويل التلقائي للشراء بعد مدة التخصيص
+  // 3) التحويل التلقائي للشراء بعد مدة التخصيص (من تاريخ القرار)
+  await alignStart();
   const late = await prisma.inKindItem.findMany({
     where: { status: "open", source: "donation", donStage: "pending", noDecision: false, startedAt: { lt: addDays(today, -st.inkindDays) } },
     select: { id: true },

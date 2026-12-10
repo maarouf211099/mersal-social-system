@@ -29,8 +29,9 @@ export async function createInKindRequest(userId: string, f: FormData, opId: str
   const sibling = str(f, "sibling"); // بند من نفس القرار
   const exec = async (tx: Tx) => {
     if (sibling) {
-      const s = await tx.inKindItem.findUniqueOrThrow({ where: { id: sibling } });
-      const it = await tx.inKindItem.create({ data: { caseCode: s.caseCode, caseName: s.caseName, lineId: s.lineId, decisionId: s.decisionId, noDecision: s.noDecision, category, item, details, qty, cost: cost ?? 0, createdById: userId } });
+      const s = await tx.inKindItem.findUniqueOrThrow({ where: { id: sibling }, include: { decision: { select: { issueDate: true } } } });
+      // مدة التخصيص من تاريخ القرار (زي باقي أصنافه)
+      const it = await tx.inKindItem.create({ data: { caseCode: s.caseCode, caseName: s.caseName, lineId: s.lineId, decisionId: s.decisionId, noDecision: s.noDecision, category, item, details, qty, cost: cost ?? 0, createdById: userId, ...(s.decision ? { startedAt: s.decision.issueDate } : {}) } });
       await event(tx, it, userId, "create", "donation", "pending", new Date(), `صنف زيادة لنفس ${s.decisionId ? "القرار" : "الطلب"} (من البند #${s.no})`);
       await logAudit(tx, userId, "inkind_add", it.caseCode, { no: it.no, item, category, qty, sibling: s.no });
       return `اتضاف البند #${it.no} (${item}) لنفس ${s.decisionId ? "القرار" : "الطلب"} — بيبدأ في تخصيص التبرعات.`;
