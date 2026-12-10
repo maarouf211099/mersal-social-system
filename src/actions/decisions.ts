@@ -56,7 +56,7 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
       const st: St = STATUSES.includes(lineSt[i]) ? lineSt[i] : "active";
       return { svc, amount, months, start, end, note, beneficiary: bens[i] ?? "", status: st };
     });
-    lines.forEach((a, i) => lines.forEach((b, j) => { if (j < i && a.status === "active" && b.status === "active" && a.svc.id === b.svc.id && a.beneficiary === b.beneficiary && !(a.end < b.start || a.start > b.end)) fail(`الخدمة ${i + 1} مكررة لنفس المستفيد في نفس القرار.`); }));
+    // نفس الخدمة ممكن تتكرر في نفس القرار (مثلاً كارتين غذائيين) — كل سطر ليه استحقاقه لوحده
 
     // التعارض مع قرار ساري لنفس الخدمة
     const running = await prisma.decisionLine.findMany({ where: { caseCode: code, decision: { status: "active" }, serviceId: { in: lines.map((l) => l.svc.id) } }, include: { decision: true } });

@@ -535,6 +535,19 @@ ok((await p.getByLabel("اسم المستلم").inputValue()) === "مستلم ا
 await p.getByLabel("نتيجة المكالمة *").selectOption("confirmed");
 ok((await submit("حفظ النتيجة")).includes("اكتملت بيانات الاستلام"), "مكالمة التأكيد بتطلّع الخدمة من «استكمال البيانات»");
 
+// نفس الخدمة مرتين في نفس القرار (كارتين غذائيين) — مسموح
+await go("/decisions/new");
+await p.getByLabel("كود الحالة *").fill("5099");
+await p.locator('input[name="name"]').fill("حالة خدمة متكررة");
+await p.getByLabel("تاريخ القرار").fill(prevDay5);
+await p.locator('select[name="svc"]').selectOption(await svcVal("كارت كازيون"));
+await p.locator('input[name="amount"]').fill("600"); await p.locator('input[name="months"]').fill("3");
+await p.getByRole("button", { name: "+ إضافة خدمة" }).click();
+await p.locator('select[name="svc"]').nth(1).selectOption(await svcVal("كارت كازيون"));
+await p.locator('input[name="amount"]').nth(1).fill("600"); await p.locator('input[name="months"]').nth(1).fill("3");
+await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5099/, { timeout: 20000 }).catch(() => {});
+ok(p.url().includes("/cases/5099"), "نفس الخدمة مرتين لنفس الحالة في نفس القرار بتتسجل");
+
 ok(errors.length === 0, `أخطاء المتصفح: ${errors.length ? errors.join(" | ") : "لا يوجد"}`);
 await browser.close();
 console.log(failures ? `\n✖ ${failures} فشل` : "\n✔ كل الاختبارات نجحت");
