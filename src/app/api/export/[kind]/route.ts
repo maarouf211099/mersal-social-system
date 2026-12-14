@@ -29,6 +29,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
     }
     return new NextResponse(toCSV(rows), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}.csv` } });
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    const msg = (e as Error).message;
+    if (msg === "نوع تصدير غير معروف") return NextResponse.json({ error: msg }, { status: 400 });
+    console.error("export failed", e);   // تفاصيل القاعدة في اللوج بس — مش للمستخدم
+    return NextResponse.json({ error: "التصدير فشل — جرّب تاني أو بلّغ الدعم الفني" }, { status: 500 });
   }
 }
