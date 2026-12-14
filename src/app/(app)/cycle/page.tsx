@@ -7,7 +7,7 @@ import { userNames } from "@/lib/users";
 import { STAGES, canSend, type Stage } from "@/lib/stage";
 import { RECV_METHODS, RESIDENCY } from "@/lib/constants";
 import { resExpMatcher, RES_EXP_OPTIONS } from "@/lib/residency";
-import { addMonths, fmtMonth } from "@/lib/months";
+import { addMonths, fmtMonth, todayISO } from "@/lib/months";
 import { fmtTs, money } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { cycleBulk, generateMonth } from "@/actions/cycle";
@@ -43,7 +43,7 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
   const pages = Math.max(1, Math.ceil(list.length / PER));
   const page = Math.min(pages, Math.max(1, Number(one(sp.page)) || 1));
   const rows = await fullOf(list.slice((page - 1) * PER, page * PER), followDays);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const base = { m, kind, svc: svc || undefined, data: data || undefined, q: q || undefined, res: res || undefined, recv: recv || undefined, resexp: resexp || undefined, prev: prev || undefined };
   const isExpired = resExpMatcher("expired"), isSoon = resExpMatcher("soon");
   const resExpired = all.filter((e) => isExpired(e.case.residencyExpiry)).length;

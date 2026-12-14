@@ -5,6 +5,7 @@ import { createDecision } from "@/actions/decisions";
 import { ActionForm, Submit } from "./forms";
 import { CaseFields, RecvFields } from "./CaseFields";
 import { RECV_KEYS } from "@/lib/recv";
+import { todayISO } from "@/lib/months";
 
 // نفس اختيارات الفلتر برا
 const DEC_STATUSES: [string, string][] = [["active", "مستمرة"], ["stopped", "متوقفة"], ["ended", "تمت"], ["withdrawn", "استبعاد"], ["closed", "غلق"]];
@@ -26,7 +27,7 @@ export function DecisionForm({ services, cases, init, canOverride }: {
   init: { code?: string; renewOf?: string; donor?: string; text?: string; startAfter?: string; lines?: { svc: string; amount: string; months: number; beneficiary?: string }[] };
   canOverride: boolean;
 }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const [code, setCode] = useState(init.code ?? "");
   const [issue, setIssue] = useState(today);
   const base = init.startAfter ? add(init.startAfter, 1) : suggest(today);
