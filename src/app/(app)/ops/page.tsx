@@ -16,6 +16,7 @@ import { ACCEPT } from "@/lib/files";
 import { getSettings } from "@/lib/settings";
 import { money } from "@/lib/format";
 import { OpTypePicker } from "@/components/OpTypePicker";
+import { todayISO } from "@/lib/months";
 
 export default async function OpsPage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
@@ -34,7 +35,7 @@ export default async function OpsPage({ searchParams }: { searchParams: SP }) {
     userNames(), getSettings(),
   ]);
   const weight = rows.reduce((s, o) => s + Number(o.weight) * o.count, 0);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   return (
     <>
       <PageHead title="سجل العمليات" sub="كل إجراء على الحالات يُسجَّل هنا باسم المنفذ وتاريخ ووقت التسجيل تلقائياً — سواء سجّله الموظف أو سجّله النظام مع خطوات دورة الصرف.">

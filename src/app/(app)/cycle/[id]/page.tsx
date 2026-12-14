@@ -8,7 +8,7 @@ import { getSettings } from "@/lib/settings";
 import { userNames } from "@/lib/users";
 import { canFollow, followRequired } from "@/lib/stage";
 import { NOTPAID_REASONS, POLICY_LABELS, RECV_METHODS, REFUND_REASONS, REFUND_TYPE_LABELS, SETTLEMENT_LABELS, TASK_STATUS_LABELS } from "@/lib/constants";
-import { addMonths, fmtMonth } from "@/lib/months";
+import { addMonths, fmtMonth, todayISO } from "@/lib/months";
 import { fmtDate, fmtTs, money } from "@/lib/format";
 import { approveHold, confirmData, editMonth, resetMonth, followCall, followNotPaid, recordRefund, recordTransfer, resendCard, setStuck } from "@/actions/cycle";
 import { correctTransfer } from "@/actions/corrections";
@@ -44,7 +44,7 @@ export default async function EntitlementPage({ params, searchParams }: { params
     where: { caseCode: e.caseCode, id: { not: e.lineId }, status: "active", stoppedAt: null, decision: { status: "active" }, endMonth: { gte: addMonths(e.month, -1) } },
     include: { service: { select: { name: true, kind: true } } }, orderBy: { startMonth: "desc" },
   }) : [];
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   // بيانات الشهر ده (الحالة/الخدمة + تعديل الشهر لو موجود)
   const effRecv = pickRecv(e.case);
   const effC = { ...c, phone: e.ov.phone ?? c.phone, phone2: e.ov.phone2 ?? c.phone2 };
