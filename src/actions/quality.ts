@@ -166,6 +166,8 @@ export async function decideObjection(_p: State, f: FormData): Promise<State> {
   return run("qa", async (u) => {
     const cur = await prisma.qaFinding.findUnique({ where: { id: str(f, "id") } });
     if (!cur?.objection) fail("مفيش اعتراض.");
+    // اللي سجّل الملاحظة (أو الموظف صاحبها) مايحكمش في الاعتراض عليها — مراجع تاني أو المدير
+    if ((cur!.createdById === u.id || cur!.staffId === u.id) && u.role !== "admin") fail("الاعتراض ده على ملاحظة سجّلتها أنت — لازم مراجع تاني أو المدير يقرر فيه.");
     const d = str(f, "decision"), note = str(f, "objectionNote");
     if (d !== "accepted" && d !== "rejected") fail("اختار القرار.");
     if (!note) fail("اكتب سبب القرار.");

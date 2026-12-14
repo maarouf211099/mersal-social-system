@@ -27,7 +27,8 @@ export async function login(_prev: { error?: string; email?: string } | undefine
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   await startSession(user.id, user.sessionVersion);
   await audit(user.id, "login");
-  const safe = /^\/(?![\/\\])/.test(next) && !next.includes("\\");
+  // مسار داخلي بس: يبدأ بـ / واحدة، من غير \ ولا حروف تحكم (المتصفح بيشيل التاب/السطر الجديد فـ«/\t/x.com» بتبقى «//x.com»)
+  const safe = /^\/(?![\/\\])/.test(next) && !/[\\\u0000-\u001f\u007f]/.test(next);
   redirect(user.mustChangePassword ? "/account?first=1" : safe ? next : "/");
 }
 
