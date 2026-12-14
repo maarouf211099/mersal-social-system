@@ -42,7 +42,7 @@ export async function metrics(m: string, f: Filter, followDays: number) {
     prisma.operation.findMany({ where: opWhere, select: { type: true, status: true, count: true, weight: true, userId: true, returnedCount: true } }),
     prisma.task.findMany({ where: { createdAt: r, status: { not: "cancelled" }, ...(f.staff ? { OR: [{ assigneeId: f.staff }, { completedById: f.staff }] } : {}) } }),
     prisma.task.count({ where: { status: { in: ["new", "in_progress"] }, dueAt: { lt: new Date() }, ...(f.staff ? { assigneeId: f.staff } : {}) } }),
-    prisma.refund.findMany({ where: { month: m, ...(f.svc ? { entitlement: { line: { serviceId: f.svc } } } : {}), ...(hasCaseF(f) ? { entitlement: { case: caseWhere(f) } } : {}) } }),
+    prisma.refund.findMany({ where: { month: m, ...(f.svc || hasCaseF(f) ? { entitlement: { ...(f.svc ? { line: { serviceId: f.svc } } : {}), ...(hasCaseF(f) ? { case: caseWhere(f) } : {}) } } : {}) } }),
     prisma.decision.findMany({ where: { ...(hasCaseF(f) ? { case: caseWhere(f) } : {}), ...(f.svc ? { lines: { some: { serviceId: f.svc } } } : {}) }, select: { status: true, issueDate: true, stoppedAt: true, renewalAt: true, renewalStatus: true, caseCode: true, lines: { select: { endMonth: true } } } }),
     prisma.decisionLine.findMany({ where: { decision: { status: "active" }, startMonth: { lte: m }, endMonth: { gte: m }, ...(f.svc ? { serviceId: f.svc } : {}), ...(hasCaseF(f) ? { decision: { status: "active", case: caseWhere(f) } } : {}) }, select: { caseCode: true } }),
   ]);
@@ -136,7 +136,7 @@ export async function trends(months: string[], f: Filter = {}) {
   const [tr, legacy, ref, recv, ops] = await Promise.all([
     prisma.transfer.findMany({ where: { entitlement: entWhere }, select: { amount: true, entitlement: { select: { month: true } } } }),
     prisma.entitlement.findMany({ where: { ...entWhere, legacySent: true, transfer: null, line: { ...(f.svc ? { serviceId: f.svc } : {}), service: { kind: "financial" } } }, select: { month: true, amount: true } }),
-    prisma.refund.groupBy({ by: ["month"], where: { month: { gte: first, lte: last }, ...(f.svc ? { entitlement: { line: { serviceId: f.svc } } } : {}), ...(hasCaseF(f) ? { entitlement: { case: caseWhere(f) } } : {}) }, _sum: { amount: true } }),
+    prisma.refund.groupBy({ by: ["month"], where: { month: { gte: first, lte: last }, ...(f.svc || hasCaseF(f) ? { entitlement: { ...(f.svc ? { line: { serviceId: f.svc } } : {}), ...(hasCaseF(f) ? { case: caseWhere(f) } : {}) } } : {}) }, _sum: { amount: true } }),
     prisma.entitlement.findMany({ where: { ...entWhere, stoppedAt: null, OR: [{ followResult: "received" }, { sentAt: { not: null }, line: { service: { kind: { in: ["in_kind", "service"] }, needsFollow: false } } }] }, select: { month: true, caseCode: true }, distinct: ["month", "caseCode"] }),
     prisma.operation.findMany({ where: { date: { gte: dayRange(first).gte, lt: dayRange(last).lt }, ...(f.staff ? { userId: f.staff } : {}) }, select: { date: true, count: true } }),
   ]);
