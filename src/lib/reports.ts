@@ -94,5 +94,10 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
   throw new Error("نوع تصدير غير معروف");
 }
 
+// خلية نصية بتبدأ بـ = + - @ Excel بيشغّلها كمعادلة (اسم أو ملاحظة متكتبة كده) — نسبقها بـ ' عشان تتقري نص
+const safeCell = (c: string | number) => {
+  const s = String(c ?? "");
+  return typeof c === "string" && /^[=+\-@\t\r]/.test(s) && !/^[-+]?\d[\d.,\s]*$/.test(s) ? "'" + s : s;
+};
 export const toCSV = (rows: (string | number)[][]) =>
-  "﻿" + rows.map((r) => r.map((c) => { const s = String(c ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(",")).join("\r\n");
+  "﻿" + rows.map((r) => r.map((c) => { const s = safeCell(c); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(",")).join("\r\n");
