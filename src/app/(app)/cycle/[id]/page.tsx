@@ -10,13 +10,15 @@ import { canFollow, followRequired } from "@/lib/stage";
 import { NOTPAID_REASONS, POLICY_LABELS, RECV_METHODS, REFUND_REASONS, REFUND_TYPE_LABELS, SETTLEMENT_LABELS, TASK_STATUS_LABELS } from "@/lib/constants";
 import { addMonths, fmtMonth } from "@/lib/months";
 import { fmtDate, fmtTs, money } from "@/lib/format";
-import { approveHold, confirmData, followCall, followNotPaid, recordRefund, recordTransfer, resendCard, setStuck } from "@/actions/cycle";
+import { approveHold, confirmData, editMonth, resetMonth, followCall, followNotPaid, recordRefund, recordTransfer, resendCard, setStuck } from "@/actions/cycle";
 import { correctTransfer } from "@/actions/corrections";
 import { isoDate } from "@/lib/format";
 import { CaseLink, PageHead, StageBadge } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { CaseFields, RecvFields } from "@/components/CaseFields";
-import { recvMissing } from "@/lib/recv";
+import { pickRecv, recvMissing, OV_KEYS } from "@/lib/recv";
+import { CASE_FIELDS } from "@/lib/constants";
+import { Badge } from "@/components/ui";
 import { Steps } from "@/components/Steps";
 import { Attachments } from "@/components/Attachments";
 
@@ -42,6 +44,15 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
     include: { service: { select: { name: true, kind: true } } }, orderBy: { startMonth: "desc" },
   }) : [];
   const today = new Date().toISOString().slice(0, 10);
+  // بيانات الشهر ده (الحالة/الخدمة + تعديل الشهر لو موجود)
+  const effRecv = pickRecv(e.case);
+  const effC = { ...c, phone: e.ov.phone ?? c.phone, phone2: e.ov.phone2 ?? c.phone2 };
+  const ovKeys = (Object.keys(e.ov) as (typeof OV_KEYS)[number][]);
+  const amountFrom = (e.override as { amountFrom?: number } | null)?.amountFrom;
+  const hasOv = !!e.override;
+  const editable = !e.sentAt && !e.legacySent && !e.stoppedAt;
+  const baseOf = (k: string) => k === "phone" || k === "phone2" ? String((c as Record<string, unknown>)[k] ?? "") : String((e.line as Record<string, unknown>)[k] ?? "");
+  const labelOf = (k: string) => CASE_FIELDS.find((x) => x[0] === k)?.[1] ?? k;
   const policyOpts = Object.entries(POLICY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>);
   const late = e.stage === "noans" && e.followResult === "no_answer";
   const followOpen = canFollow(e.stage) && !e.followDone;
@@ -67,16 +78,49 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
       <div className="card">
         <div className="inline"><StageBadge stage={e.stage} kind={e.kind} /><Steps e={e} /></div>
         <div className="kv" style={{ marginTop: 12 }}>
-          <div><span>القيمة</span>{money(e.amountN)} ج{Number(e.carriedAmount) > 0 && ` (منها ${money(e.carriedAmount)} مرحّل)`}</div>
+          <div><span>القيمة</span>{money(e.amountN)} ج{Number(e.carriedAmount) > 0 && ` (منها ${money(e.carriedAmount)} مرحّل)`}{amountFrom !== undefined && <span className="cell-sub">للشهر ده بس · القرار {money(amountFrom)} ج</span>}</div>
           <div><span>المحوّل</span>{money(e.transferred)}</div><div><span>المسترد</span>{money(e.refundTotal)}</div>
           <div><span>وصل للمستفيد</span>{money(e.received)}</div>
           <div><span>مسؤولية الموظف في المتابعة</span>{followRequired(e.kind, e.line.service.needsFollow) ? (e.followDone ? "مستوفاة" : "غير مستوفاة") : "لا تحتاج متابعة"}</div>
           <div><span>طريقة الاستلام (للخدمة دي)</span>{e.case.recvMethod || "—"} <span className="num">{e.case.recvPhone}</span></div>
           <div><span>المستلم</span>{e.case.recvName || "—"} <span className="num">{e.case.recvIdNo}</span></div>
           <div><span>موقف الإقامة</span>{e.case.residencyStatus || "—"}{e.case.residencyExpiry && <span className="num"> · حتى {e.case.residencyExpiry}</span>}</div>
-          <div><span>الهاتف</span><span className="num">{c.phone || "—"}</span></div>
+          <div><span>الهاتف</span><span className="num">{effC.phone || "—"}</span></div>
         </div>
+        {hasOv && (
+          <div className="month-ov">
+            <Badge tone="info">معدّل لشهر {fmtMonth(e.month)} بس</Badge>
+            <span className="muted"> الحالة والقرار والشهور التانية زي ما هم:</span>
+            <ul>
+              {ovKeys.map((k) => <li key={k}>{labelOf(k)}: <b>{e.ov[k] || "فاضي"}</b> <span className="muted">(في الحالة/القرار: {baseOf(k) || "فاضي"})</span></li>)}
+              {amountFrom !== undefined && <li>المبلغ: <b>{money(e.baseAmount)} ج</b> <span className="muted">(في القرار: {money(amountFrom)} ج)</span></li>}
+              {(e.override as { note?: string }).note && <li>ملاحظة: {(e.override as { note?: string }).note}</li>}
+            </ul>
+            {editable && can(u, "confirm") && (
+              <ActionForm action={resetMonth} className="inline"><input type="hidden" name="entId" value={e.id} /><Submit className="btn secondary small">رجوع لبيانات الحالة والقرار</Submit></ActionForm>
+            )}
+          </div>
+        )}
       </div>
+
+      {editable && e.stage !== "missing" && can(u, "confirm") && (
+        <details className="box" style={{ marginBottom: 14 }}>
+          <summary>تعديل بيانات الشهر ده بس ({fmtMonth(e.month)})</summary>
+          <ActionForm action={editMonth}>
+            <input type="hidden" name="entId" value={e.id} />
+            <p className="muted" style={{ marginTop: 8 }}>التعديل هنا بيتطبق على استحقاق <b>{fmtMonth(e.month)}</b> لـ«{e.serviceName}» بس. ملف الحالة والقرار والشهور التانية مابيتغيروش، والحالة بتكمل عادي في باقي الشهور ببياناتها. (التعديل الدائم من «تعديل بيانات الحالة».)</p>
+            <h3 className="section-title"><span>الهاتف للشهر ده</span></h3>
+            <CaseFields c={effC} part="contact" />
+            <h3 className="section-title"><span>بيانات الاستلام للشهر ده</span></h3>
+            <RecvFields v={effRecv} />
+            <div className="fgrid">
+              <label className="field"><span>المبلغ للشهر ده (القرار: {money(e.line.amount)} ج)</span><input type="number" name="amount" min={0} step="0.01" defaultValue={Number(e.baseAmount)} disabled={!can(u, "generate")} /></label>
+              <label className="field grow"><span>سبب التعديل</span><input name="note" placeholder="مثال: المستلم الشهر ده أخو الحالة" /></label>
+            </div>
+            <div><Submit>حفظ للشهر ده بس</Submit></div>
+          </ActionForm>
+        </details>
+      )}
 
       {/* ── الإجراء المطلوب حسب المرحلة ── */}
       {e.stage === "missing" && can(u, "confirm") && (
@@ -85,10 +129,15 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
           <ActionForm action={confirmData}>
             <input type="hidden" name="entId" value={e.id} />
             <label className="field" style={{ maxWidth: 320 }}><span>نتيجة المكالمة *</span><select name="result" required defaultValue=""><option value="">اختار</option><option value="updated">تم الرد وتحديث / استكمال البيانات</option><option value="confirmed">تم الرد وتأكيد البيانات</option><option value="no_answer">لم يرد</option></select></label>
+            <fieldset className="recv-line">
+              <legend>التعديل يتحفظ فين؟</legend>
+              <label className="check" style={{ display: "flex", marginBottom: 6 }}><input type="radio" name="scope" value="month" defaultChecked /> لشهر {fmtMonth(e.month)} بس <span className="muted">— الحالة والقرار والشهور التانية زي ما هم</span></label>
+              <label className="check" style={{ display: "flex" }}><input type="radio" name="scope" value="all" /> للشهر ده واللي بعده <span className="muted">— بيتعدل في ملف الحالة والقرار (الخدمة دي)</span></label>
+            </fieldset>
             <h3 className="section-title"><span>هاتف الحالة</span></h3>
-            <CaseFields c={c} part="contact" />
+            <CaseFields c={effC} part="contact" />
             <h3 className="section-title"><span>بيانات الاستلام لخدمة «{e.serviceName}»{e.line.beneficiary ? ` · ${e.line.beneficiary}` : ""}</span></h3>
-            <RecvFields v={e.line} />
+            <RecvFields v={effRecv} />
             {others.length > 0 && (
               <fieldset className="recv-line">
                 <legend>نفس بيانات الاستلام دي لخدمات تانية للحالة؟ <span className="muted">(علّم بس لو نفس المستلم ونفس طريقة الاستلام)</span></legend>
@@ -104,7 +153,7 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
               </fieldset>
             )}
             <label className="field"><span>ملاحظات المكالمة</span><textarea name="note" /></label>
-            <p className="muted">البيانات دي بتتحفظ على الخدمة دي بس (كل خدمة ليها مستلم وطريقة استلام وإقامة)، والقيمة القديمة بتتحفظ في سجل التعديلات. للمالي: الهاتف وطريقة الاستلام (ورقم المحفظة) إلزامية. الأساسي حسب نوع الخدمة — الكروت: الهاتف بس · العيني والفوط والخدمات: الهاتف واسم المستلم · المالي: الهاتف واسم المستلم والرقم القومي وموقف الإقامة وانتهاؤها. لو الأساسي ناقص، الخدمة هتفضل «بيانات ناقصة».</p>
+            <p className="muted">«للشهر بس»: بتتحفظ على استحقاق الشهر ده ومابتلمسش الحالة ولا القرار (والشهر الجاي لو البيانات ناقصة هتنزل تاني). «للشهر ده واللي بعده»: بتتحفظ على الخدمة دي (كل خدمة ليها مستلم وطريقة استلام وإقامة)، والقيمة القديمة بتتحفظ في سجل التعديلات. للمالي: الهاتف وطريقة الاستلام (ورقم المحفظة) إلزامية. الأساسي حسب نوع الخدمة — الكروت: الهاتف بس · العيني والفوط والخدمات: الهاتف واسم المستلم · المالي: الهاتف واسم المستلم والرقم القومي وموقف الإقامة وانتهاؤها. لو الأساسي ناقص، الخدمة هتفضل «بيانات ناقصة».</p>
             <div><Submit>حفظ النتيجة</Submit></div>
           </ActionForm>
         </div>

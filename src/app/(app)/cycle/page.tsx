@@ -109,7 +109,7 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
             {rows.map((e) => (
               <tr key={e.id} className={e.missing.length ? "row-warn" : undefined}>
                 <td><input type="checkbox" name="ids" value={e.id} aria-label="تحديد" /></td>
-                <td className="nowrap"><Link className="strong num" href={`/cases/${encodeURIComponent(e.caseCode)}`}>{e.caseCode}</Link>{e.month !== m && <span className="cell-sub"><Badge tone="warn">مؤجل من {fmtMonth(e.month)}</Badge></span>}{e.deferReason && <span className="cell-sub" title="سبب التأجيل">السبب: {e.deferReason}</span>}</td>
+                <td className="nowrap"><Link className="strong num" href={`/cases/${encodeURIComponent(e.caseCode)}`}>{e.caseCode}</Link>{e.month !== m && <span className="cell-sub"><Badge tone="warn">مؤجل من {fmtMonth(e.month)}</Badge></span>}{e.deferReason && <span className="cell-sub" title="سبب التأجيل">السبب: {e.deferReason}</span>}{e.override && <span className="cell-sub"><Badge tone="info" plain>معدّل للشهر ده بس</Badge></span>}</td>
                 <td className="nowrap">{e.case.name}</td>
                 <td><span className="num">{e.case.phone || "—"}</span></td>
                 <td style={{ minWidth: 130 }}>{e.case.recvName || <Miss />}{e.case.recvMethod && <span className="cell-sub">{e.case.recvMethod}{e.case.recvPhone ? ` · ${e.case.recvPhone}` : ""}</span>}</td>

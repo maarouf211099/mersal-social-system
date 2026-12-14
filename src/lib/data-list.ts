@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { loadEnts, type Ent } from "./entitlements";
 import { getSettings } from "./settings";
@@ -19,7 +20,8 @@ export async function dataList(m: string): Promise<DataRow[]> {
   const monthScope = m === ALL_MONTHS
     ? { month: { lte: addMonths(currentMonth(), 1) }, sentAt: null, legacySent: false, stoppedAt: null, ...ACTIVE_SERVICE }
     : monthWithDeferred(m);
-  const maybeMissing = { legacySent: false, OR: [{ line: RECV_LINE_MISSING_WHERE }, { case: { phone: "" }, line: { recvPhone: "" } }] };
+  // + اللي عليه تعديل للشهر (ممكن يكمّل أو ينقّص البيانات للشهر ده بس)
+  const maybeMissing = { legacySent: false, OR: [{ line: RECV_LINE_MISSING_WHERE }, { case: { phone: "" }, line: { recvPhone: "" } }, { override: { not: Prisma.DbNull } }] };
   const ents = (await loadEnts({ AND: [monthScope, maybeMissing] }, st.followDays)).filter((e) => e.stage === "missing");
   const byCase = new Map<string, Ent[]>();
   ents.forEach((e) => byCase.set(e.caseCode, [...(byCase.get(e.caseCode) ?? []), e]));

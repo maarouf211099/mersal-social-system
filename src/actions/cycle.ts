@@ -1,7 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma, SettleHow } from "@prisma/client";
+import { Prisma, type SettleHow } from "@prisma/client";
 import { addDays, dateOf, fail, num, run, str, strs, type State } from "@/lib/action";
 import { AUTO_OPS, POLICY_LABELS, RECV_METHODS, WALLET_METHODS } from "@/lib/constants";
 import { applyCaseChanges, applyLineRecv, readCaseFields, readRecvFields } from "@/lib/case-changes";
@@ -10,14 +10,17 @@ import { logAudit, logOp } from "@/lib/ops";
 import { addMonths, fmtMonth, isMonth } from "@/lib/months";
 import { isInKindService } from "@/lib/inkind";
 import { getSettings } from "@/lib/settings";
+import { can } from "@/lib/perms";
 import { canFollow, canSend, followRequired, type Kind } from "@/lib/stage";
 import { money } from "@/lib/format";
 import { dupText, findDuplicates } from "@/lib/duplicates";
-import { pickRecv, recvMissing } from "@/lib/recv";
+import { mergeOv, ovOf, pickRecv, recvMissing, type OvFields } from "@/lib/recv";
 import { ACTIVE_SERVICE, cycleList } from "@/lib/cycle-list";
 
 type Tx = Prisma.TransactionClient;
 const due = (days: number) => addDays(new Date(), days);
+/** قيمة عمود override (JSON) — null بيتكتب DbNull */
+const ovData = (ov: unknown) => (ov ? (ov as Prisma.InputJsonValue) : Prisma.DbNull);
 
 /** المبلغ غير المستلم في استحقاق (للترحيل) */
 async function unreceivedOf(tx: Tx, entId: string) {
@@ -134,9 +137,15 @@ export async function confirmData(_p: State, f: FormData): Promise<State> {
     }
     const patch = readCaseFields(f); // الهواتف (على الحالة)
     const recvPatch = readRecvFields(f); // بيانات الاستلام (على الخدمة دي)
+    // «للشهر ده بس» (الافتراضي): التعديل بيتحفظ على استحقاق الشهر — الحالة والقرار والشهور التانية زي ما هي
+    const monthOnly = str(f, "scope") !== "all";
     const c0 = await prisma.case.findUniqueOrThrow({ where: { code: e.caseCode } });
-    const recvAfter = { ...pickRecv(e.line), ...recvPatch };
-    const phone = String(patch.phone ?? c0.phone);
+    const base = { ...pickRecv(e.line), phone: c0.phone, phone2: c0.phone2 };
+    const monthPatch: OvFields = { ...recvPatch, ...(f.has("phone") ? { phone: String(patch.phone ?? "") } : {}), ...(f.has("phone2") ? { phone2: String(patch.phone2 ?? "") } : {}) };
+    const newOv = monthOnly ? mergeOv(base, e.override, monthPatch, { note: note || undefined }) : e.override;
+    const eff = monthOnly ? { ...base, ...ovOf(newOv) } : { ...base, ...ovOf(e.override), ...recvPatch, phone: String(patch.phone ?? ovOf(e.override).phone ?? c0.phone) };
+    const recvAfter = pickRecv(eff);
+    const phone = eff.phone ?? "";
     const miss = recvMissing({ phone, ...recvAfter }, e.kind);
     if (e.kind === "financial" && !miss.length) {
       if (!RECV_METHODS.includes(recvAfter.recvMethod)) fail("طريقة الاستلام مطلوبة قبل الإرسال للصرف.");
@@ -147,26 +156,42 @@ export async function confirmData(_p: State, f: FormData): Promise<State> {
     const also = alsoIds.length ? (await prisma.decisionLine.findMany({ where: { id: { in: alsoIds }, caseCode: e.caseCode }, select: { id: true } })).map((l) => l.id) : [];
     const lineIds = [e.lineId, ...also];
     const src = `مكالمة استكمال / تأكيد بيانات · ${e.serviceName}`;
+    // للشهر بس: الخدمات التانية بتاخد نفس التعديل على استحقاقها في نفس الشهر
+    const alsoEnts = monthOnly && also.length ? await prisma.entitlement.findMany({ where: { lineId: { in: also }, month: e.month }, include: { line: true } }) : [];
     await prisma.$transaction(async (tx) => {
-      await applyCaseChanges(tx, e.caseCode, patch, u.id, src);
-      await applyLineRecv(tx, e.lineId, recvPatch, u.id, src);
-      for (const lid of also) await applyLineRecv(tx, lid, recvAfter, u.id, `${src} (نفس البيانات)`);
-      await tx.contactAttempt.create({ data: { entitlementId: id, kind: "confirm", answered: true, result: miss.length ? `تم الرد · لسه ناقص: ${miss.join("، ")}` : result === "updated" ? "تم الرد وتحديث البيانات" : "تم الرد وتأكيد البيانات", note, userId: u.id } });
+      if (monthOnly) {
+        await tx.entitlement.update({ where: { id }, data: { override: ovData(newOv), overrideAt: new Date(), overrideById: u.id } });
+        for (const ae of alsoEnts) {
+          const ov2 = mergeOv({ ...pickRecv(ae.line), phone: c0.phone, phone2: c0.phone2 }, ae.override, { ...recvAfter, ...(monthPatch.phone !== undefined ? { phone: monthPatch.phone } : {}) }, { note: note || undefined });
+          await tx.entitlement.update({ where: { id: ae.id }, data: { override: ovData(ov2), overrideAt: new Date(), overrideById: u.id } });
+        }
+      } else {
+        await applyCaseChanges(tx, e.caseCode, patch, u.id, src);
+        await applyLineRecv(tx, e.lineId, recvPatch, u.id, src);
+        for (const lid of also) await applyLineRecv(tx, lid, recvAfter, u.id, `${src} (نفس البيانات)`);
+        // تعديل الشهر اللي بقى زي البيانات الدائمة الجديدة بيتشال
+        if (e.override) {
+          const nb = { ...base, ...recvPatch, ...(f.has("phone") ? { phone: String(patch.phone ?? "") } : {}), ...(f.has("phone2") ? { phone2: String(patch.phone2 ?? "") } : {}) };
+          await tx.entitlement.update({ where: { id }, data: { override: ovData(mergeOv(nb, e.override, {})) } });
+        }
+      }
+      await tx.contactAttempt.create({ data: { entitlementId: id, kind: "confirm", answered: true, result: (miss.length ? `تم الرد · لسه ناقص: ${miss.join("، ")}` : result === "updated" ? "تم الرد وتحديث البيانات" : "تم الرد وتأكيد البيانات") + (monthOnly ? ` (للشهر ${fmtMonth(e.month)} بس)` : ""), note, userId: u.id } });
       if (!miss.length) {
+        // المكالمة حصلت فعلاً → التأكيد ومكالمة التأكيد بيتشالوا (البيانات نفسها بس هي اللي ممكن تكون للشهر بس)
         await tx.case.update({ where: { code: e.caseCode }, data: { dataConfirmed: true, confirmedAt: new Date(), confirmedById: u.id } });
-        await tx.entitlement.updateMany({ where: { lineId: { in: lineIds }, needsConfirm: true, confirmedAt: null }, data: { confirmedAt: new Date(), confirmedById: u.id, confirmNote: note || "تم التأكيد" } });
+        await tx.entitlement.updateMany({ where: monthOnly ? { id: { in: [id, ...alsoEnts.map((x) => x.id)] }, needsConfirm: true, confirmedAt: null } : { lineId: { in: lineIds }, needsConfirm: true, confirmedAt: null }, data: { confirmedAt: new Date(), confirmedById: u.id, confirmNote: note || "تم التأكيد" } });
         await tx.decisionLine.updateMany({ where: { id: { in: lineIds }, confirmCall: true }, data: { confirmCall: false } }); // اتأكدت بالمكالمة
       }
       await tx.task.updateMany({ where: { kind: "confirm", caseCode: e.caseCode, status: "new" }, data: { status: "in_progress", startedAt: new Date() } });
-      await logOp(tx, u.id, AUTO_OPS.confirm, { caseCode: e.caseCode, result: `${e.serviceName}: ${miss.length ? `تم الرد · ناقص ${miss.join("، ")}` : "اكتملت البيانات"}${also.length ? ` (+${also.length} خدمة بنفس البيانات)` : ""}`, notes: note, ref: id });
-      await logAudit(tx, u.id, miss.length ? "data_partial" : "data_confirmed", e.caseCode, { service: e.serviceName, ...(miss.length ? { missing: miss } : {}), ...(also.length ? { sameFor: also.length } : {}) });
+      await logOp(tx, u.id, AUTO_OPS.confirm, { caseCode: e.caseCode, result: `${e.serviceName}: ${miss.length ? `تم الرد · ناقص ${miss.join("، ")}` : "اكتملت البيانات"}${also.length ? ` (+${also.length} خدمة بنفس البيانات)` : ""}${monthOnly ? ` · للشهر ${fmtMonth(e.month)} بس` : ""}`, notes: note, ref: id });
+      await logAudit(tx, u.id, miss.length ? "data_partial" : "data_confirmed", e.caseCode, { service: e.serviceName, month: e.month, scope: monthOnly ? "month" : "all", ...(monthOnly ? { override: newOv } : {}), ...(miss.length ? { missing: miss } : {}), ...(also.length ? { sameFor: also.length } : {}) });
     });
     if (miss.length) return `اتحفظ اللي اتكتب، لكن لسه ناقص (${e.serviceName}): ${miss.join("، ")}. الخدمة هتفضل في «استكمال البيانات» ومش هتتبعت لحد ما تكمل.`;
     // خدمات تانية للحالة لسه بياناتها ناقصة؟ المهمة بتتقفل لما كله يكمل
     const open = await loadEnts({ caseCode: e.caseCode, sentAt: null, legacySent: false, stoppedAt: null, ...ACTIVE_SERVICE }, st.followDays);
     const left = [...new Set(open.filter((x) => x.stage === "missing").map((x) => x.serviceName))];
     if (!left.length) await prisma.task.updateMany({ where: { kind: "confirm", caseCode: e.caseCode, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "done", completedAt: new Date(), completedById: u.id, result: "اكتملت بيانات الاستلام" } });
-    return `اكتملت بيانات الاستلام لـ«${e.serviceName}»${also.length ? ` و${also.length} خدمة تانية` : ""}. جاهزة للإرسال في الدفعة.${left.length ? ` لسه ناقص بيانات: ${left.join("، ")}.` : ""}${dupText(await findDuplicates(e.caseCode))}`;
+    return `اكتملت بيانات الاستلام لـ«${e.serviceName}»${also.length ? ` و${also.length} خدمة تانية` : ""}${monthOnly ? ` لشهر ${fmtMonth(e.month)} بس (الحالة والقرار زي ما هم)` : ""}. جاهزة للإرسال في الدفعة.${left.length ? ` لسه ناقص بيانات: ${left.join("، ")}.` : ""}${dupText(await findDuplicates(e.caseCode))}`;
   });
 }
 
@@ -458,5 +483,70 @@ export async function skipEnts(_p: State, f: FormData): Promise<State> {
       await logAudit(tx, u.id, "ent_skipped", ents.length === 1 ? ents[0].caseCode : `${ents.length} استحقاق`, { ids: entIds, reason });
     });
     return `اتسجل عدم تسليم ${ents.length} هذا الشهر (مش هيترحّل).${ids.length > ents.length ? ` (${ids.length - ents.length} مينفعش)` : ""}`;
+  });
+}
+
+// ───────── تعديل للشهر ده بس (دورة الصرف منفصلة عن الحالة والقرار) ─────────
+/** بيانات الاستلام / الهاتف / المبلغ لاستحقاق شهر واحد — الحالة والقرار والشهور التانية مابتتلمسش */
+export async function editMonth(_p: State, f: FormData): Promise<State> {
+  return run("confirm", async (u) => {
+    const st = await getSettings();
+    const id = str(f, "entId"), note = str(f, "note");
+    const e = await loadEnt(id, st.followDays);
+    if (!e) fail("الاستحقاق غير موجود.");
+    if (e!.sentAt || e!.legacySent) fail("الاستحقاق اتبعت خلاص — التعديل للشهر بيبقى قبل الإرسال.");
+    if (e!.stoppedAt) fail("الاستحقاق متوقف.");
+    const c0 = await prisma.case.findUniqueOrThrow({ where: { code: e!.caseCode } });
+    const base = { ...pickRecv(e!.line), phone: c0.phone, phone2: c0.phone2 };
+    const recvPatch = readRecvFields(f);
+    const patch: OvFields = { ...recvPatch, ...(f.has("phone") ? { phone: str(f, "phone") } : {}), ...(f.has("phone2") ? { phone2: str(f, "phone2") } : {}) };
+    // المبلغ للشهر ده بس (القرار بيفضل بقيمته)
+    const lineAmount = Number(e!.line.amount);
+    const cur = (e!.override ?? {}) as { amountFrom?: number };
+    let amount: number | null = null;
+    if (f.has("amount") && str(f, "amount") !== "") {
+      const a = num(f, "amount");
+      if (!(a >= 0)) fail("اكتب مبلغ صحيح (0 أو أكتر).");
+      if (a !== Number(e!.baseAmount)) {
+        if (!can(u, "generate")) fail("تعديل مبلغ الشهر محتاج صلاحية «توليد استحقاقات الشهر».");
+        amount = a;
+      }
+    }
+    const newBase = amount ?? Number(e!.baseAmount);
+    const amountFrom = newBase === lineAmount ? null : cur.amountFrom ?? lineAmount;
+    const ov = mergeOv(base, e!.override, patch, { amountFrom, note: note || undefined });
+    const eff = { ...base, ...ovOf(ov) };
+    if (e!.kind === "financial" && eff.recvMethod && WALLET_METHODS.includes(eff.recvMethod) && !eff.recvPhone) fail("رقم المحفظة / الاستلام مطلوب لطريقة الاستلام دي.");
+    const before = { ...base, ...ovOf(e!.override) } as Record<string, string>;
+    const changed = [...(Object.keys(patch) as string[]).filter((k) => (before[k] ?? "") !== ((eff as Record<string, string>)[k] ?? "")), ...(amount !== null ? ["amount"] : [])];
+    if (!changed.length && !note) fail("مفيش تغيير في بيانات الشهر.");
+    await prisma.$transaction(async (tx) => {
+      await tx.entitlement.update({
+        where: { id },
+        data: { override: ovData(ov), overrideAt: new Date(), overrideById: u.id, ...(amount !== null ? { baseAmount: amount, amount: amount + Number(e!.carriedAmount) } : {}) },
+      });
+      await logOp(tx, u.id, "تعديل بيانات شهر صرف", { caseCode: e!.caseCode, result: `${e!.serviceName} · ${fmtMonth(e!.month)} بس${amount !== null ? ` · المبلغ ${money(newBase)} بدل ${money(Number(e!.baseAmount))}` : ""}`, notes: note, ref: id });
+      await logAudit(tx, u.id, "month_override", e!.caseCode, { month: e!.month, service: e!.serviceName, before: e!.override ?? null, after: ov, ...(amount !== null ? { amount: { old: Number(e!.baseAmount), new: amount } } : {}), changed });
+    });
+    return ov ? `اتحفظ التعديل لشهر ${fmtMonth(e!.month)} بس — الحالة والقرار والشهور التانية زي ما هم.` : `الشهر رجع زي بيانات الحالة والقرار.`;
+  });
+}
+
+/** يلغي تعديل الشهر: البيانات والمبلغ يرجعوا زي الحالة والقرار */
+export async function resetMonth(_p: State, f: FormData): Promise<State> {
+  return run("confirm", async (u) => {
+    const id = str(f, "entId");
+    const e = await prisma.entitlement.findUniqueOrThrow({ where: { id }, include: { line: { include: { service: { select: { name: true } } } } } });
+    if (e.sentAt || e.legacySent) fail("الاستحقاق اتبعت خلاص.");
+    if (!e.override) fail("مفيش تعديل على الشهر ده.");
+    const amountFrom = (e.override as { amountFrom?: number }).amountFrom;
+    if (amountFrom !== undefined && !can(u, "generate")) fail("رجوع مبلغ الشهر محتاج صلاحية «توليد استحقاقات الشهر».");
+    const lineAmount = Number(e.line.amount);
+    await prisma.$transaction(async (tx) => {
+      await tx.entitlement.update({ where: { id }, data: { override: Prisma.DbNull, overrideAt: new Date(), overrideById: u.id, ...(amountFrom !== undefined ? { baseAmount: lineAmount, amount: lineAmount + Number(e.carriedAmount) } : {}) } });
+      await logOp(tx, u.id, "تعديل بيانات شهر صرف", { caseCode: e.caseCode, result: `${e.line.service.name} · ${fmtMonth(e.month)}: رجوع لبيانات الحالة والقرار`, ref: id });
+      await logAudit(tx, u.id, "month_override_reset", e.caseCode, { month: e.month, before: e.override });
+    });
+    return `شهر ${fmtMonth(e.month)} رجع زي بيانات الحالة والقرار.`;
   });
 }

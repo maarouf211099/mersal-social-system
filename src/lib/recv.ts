@@ -51,3 +51,28 @@ export const RECV_LINE_MISSING_WHERE = {
     { service: { kind: { in: ["in_kind" as const, "service" as const] } }, recvName: "" },
   ],
 };
+
+// ───────── تعديل للشهر ده بس (دورة الصرف منفصلة عن الحالة والقرار) ─────────
+/** الحقول اللي ممكن تتعدل لشهر صرف واحد من غير ما تلمس الخدمة أو الحالة */
+export const OV_KEYS = [...RECV_KEYS, "phone", "phone2"] as const;
+export type OvKey = (typeof OV_KEYS)[number];
+export type OvFields = Partial<Record<OvKey, string>>;
+/** محتوى Entitlement.override: الحقول المعدلة + القيمة الأصلية للمبلغ (لو المبلغ اتعدل للشهر) */
+export type MonthOv = OvFields & { amountFrom?: number; note?: string };
+
+export function ovOf(j: unknown): OvFields {
+  if (!j || typeof j !== "object") return {};
+  const o = j as Record<string, unknown>;
+  return Object.fromEntries(OV_KEYS.filter((k) => typeof o[k] === "string").map((k) => [k, o[k] as string])) as OvFields;
+}
+
+/** بيدمج التعديل الجديد على تعديل الشهر الحالي، وبيشيل أي حقل رجع زي قيمة الحالة/الخدمة */
+export function mergeOv(base: Partial<Record<OvKey, string>>, cur: unknown, patch: OvFields, extra: { amountFrom?: number | null; note?: string } = {}): MonthOv | null {
+  const c = (cur && typeof cur === "object" ? cur : {}) as MonthOv;
+  const fields: OvFields = { ...ovOf(c), ...patch };
+  for (const k of Object.keys(fields) as OvKey[]) if ((fields[k] ?? "") === (base[k] ?? "")) delete fields[k];
+  const amountFrom = extra.amountFrom === null ? undefined : extra.amountFrom ?? c.amountFrom;
+  const note = extra.note ?? c.note;
+  const out: MonthOv = { ...fields, ...(amountFrom !== undefined ? { amountFrom } : {}), ...(note && (Object.keys(fields).length || amountFrom !== undefined) ? { note } : {}) };
+  return Object.keys(out).length ? out : null;
+}

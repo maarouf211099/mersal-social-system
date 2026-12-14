@@ -283,6 +283,10 @@ model Entitlement {
 
   legacySent  Boolean  @default(false) // مستورد من النظام السابق كـ«تم الإرسال» بدون بيانات تحويل
   resendCount Int      @default(0) // إعادة إرسال الكارت
+  /// تعديل للشهر ده بس (دورة الصرف منفصلة عن الحالة والقرار): بيانات استلام / هاتف — المفاتيح الموجودة بس بتغطي على قيم الخدمة والحالة
+  override    Json?
+  overrideAt  DateTime?
+  overrideById String?
   createdAt  DateTime @default(now())
   createdById String?
 

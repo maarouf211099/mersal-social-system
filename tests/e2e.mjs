@@ -91,7 +91,25 @@ await p.getByLabel("موقف الإقامة").selectOption("مصري");
 ok((await submit("حفظ النتيجة")).includes("طريقة الاستلام"), "المالي: طريقة الاستلام مطلوبة قبل الإرسال");
 await p.getByLabel("طريقة الاستلام").selectOption("محفظة إلكترونية");
 await p.getByLabel("رقم الاستلام / المحفظة").fill("01112345678");
+await p.locator('input[name="scope"][value="all"]').check(); // للشهر ده واللي بعده (الحالة والقرار)
 ok((await submit("حفظ النتيجة")).includes("اكتملت بيانات الاستلام"), "اكتمال البيانات وتحديث MASTER");
+// ── تعديل للشهر ده بس: الحالة والقرار مابيتغيروش
+await p.goto(entUrl, { waitUntil: "networkidle" });
+ok(await p.locator(".month-ov").count() === 0, "التعديل الدائم ماسابش «معدّل للشهر»");
+await p.locator("summary", { hasText: "تعديل بيانات الشهر ده بس" }).click();
+await p.locator('details input[name="recvName"]').fill("مستلم شهر واحد");
+await p.locator('details input[name="amount"]').fill("900");
+ok((await submit("حفظ للشهر ده بس")).includes("بس"), "تعديل بيانات ومبلغ الشهر ده بس");
+await p.goto(entUrl, { waitUntil: "networkidle" });
+const ovTxt = await p.locator("main").innerText();
+ok(ovTxt.includes("مستلم شهر واحد") && ovTxt.includes("900") && await p.locator(".month-ov").count() === 1, "الاستحقاق بيعرض بيانات الشهر والقيمة الأصلية");
+await go("/cases/5001");
+const caseTxt = await p.locator("main").innerText();
+ok(!caseTxt.includes("مستلم شهر واحد") && caseTxt.includes("مستلم اختبار"), "ملف الحالة مااتغيرش من تعديل الشهر");
+await p.goto(entUrl, { waitUntil: "networkidle" });
+ok((await submit("رجوع لبيانات الحالة والقرار")).includes("رجع"), "رجوع الشهر لبيانات الحالة والقرار");
+await p.goto(entUrl, { waitUntil: "networkidle" });
+ok(await p.locator(".month-ov").count() === 0 && (await p.locator("main").innerText()).includes("1,000"), "الشهر رجع بقيمة القرار");
 
 // ── الإرسال في دفعة ثم التحويل
 await go(`/cycle?m=${month}`);

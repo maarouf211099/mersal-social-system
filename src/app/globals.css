@@ -575,3 +575,6 @@ tr.total-row td { background: var(--bg-3); font-weight: 600; }
 .ik-todo-item:has(input:checked) { border-color: var(--brand, #0a7); background: color-mix(in srgb, var(--brand, #0a7) 7%, transparent); }
 .ik-rest { font-size: 12.5px; color: var(--muted); }
 .ik-rest a { color: inherit; text-decoration: underline dotted; }
+.month-ov { margin-top: 12px; padding: 10px 12px; border: 1px dashed var(--brand-200); border-radius: 10px; background: var(--brand-50); font-size: 13.5px; }
+.month-ov ul { margin: 6px 0 8px; padding-inline-start: 18px; }
+[data-theme="dark"] .month-ov { background: transparent; }

@@ -21,6 +21,8 @@ export type LightEnt = {
   kind: Kind; serviceName: string; serviceId: string; stage: Stage; missing: string[];
   case: { name: string; phone: string; recvName: string; recvIdNo: string; recvMethod: string; recvPhone: string; residencyStatus: string; residencyExpiry: string };
   prev: PrevEnt | null;
+  /** فيه تعديل للشهر ده بس */
+  hasOv: boolean;
 };
 
 type Row = {
@@ -28,7 +30,7 @@ type Row = {
   holdApprovedAt: Date | null; sentAt: Date | null; legacySent: boolean; followResult: string; stuckReason: string; stoppedAt: Date | null; stoppedReason: string;
   settledHow: string | null; deferredAt: Date | null; notPaidReason: string; sentById: string | null; confirmedById: string | null; createdAt: Date;
   trUserId: string | null; trCreatedAt: Date | null; lastAttemptAt: Date | null; attemptUsers: string[]; decisionStatus: string;
-  recvMethod: string; recvName: string; recvPhone: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string; confirmCall: boolean;
+  recvMethod: string; recvName: string; recvPhone: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string; confirmCall: boolean; hasOv: boolean;
   kind: string; needsFollow: boolean; serviceName: string; serviceId: string; caseName: string; casePhone: string;
   trAmount: number | null; trDate: Date | null; refundTotal: number; unanswered: number;
 };
@@ -39,8 +41,11 @@ const SELECT = Prisma.sql`
     e."notPaidReason", e."sentById", e."confirmedById", e."createdAt", t."userId" AS "trUserId", t."createdAt" AS "trCreatedAt", d.status::text AS "decisionStatus",
     (SELECT MAX(a."createdAt") FROM "ContactAttempt" a WHERE a."entitlementId" = e.id AND a.kind = 'follow' AND a.voided = false) AS "lastAttemptAt",
     ARRAY(SELECT DISTINCT a."userId" FROM "ContactAttempt" a WHERE a."entitlementId" = e.id AND a.kind = 'follow' AND a.voided = false AND a."userId" IS NOT NULL) AS "attemptUsers",
-    l."recvMethod", l."recvName", l."recvPhone", l."recvIdNo", l."residencyStatus", l."residencyExpiry", l."confirmCall",
-    s.kind::text AS kind, s."needsFollow", s.name AS "serviceName", s.id AS "serviceId", c.name AS "caseName", c.phone AS "casePhone",
+    COALESCE(e.override->>'recvMethod', l."recvMethod") AS "recvMethod", COALESCE(e.override->>'recvName', l."recvName") AS "recvName",
+    COALESCE(e.override->>'recvPhone', l."recvPhone") AS "recvPhone", COALESCE(e.override->>'recvIdNo', l."recvIdNo") AS "recvIdNo",
+    COALESCE(e.override->>'residencyStatus', l."residencyStatus") AS "residencyStatus", COALESCE(e.override->>'residencyExpiry', l."residencyExpiry") AS "residencyExpiry",
+    l."confirmCall", (e.override IS NOT NULL) AS "hasOv",
+    s.kind::text AS kind, s."needsFollow", s.name AS "serviceName", s.id AS "serviceId", c.name AS "caseName", COALESCE(e.override->>'phone', c.phone) AS "casePhone",
     t.amount::float8 AS "trAmount", t.date AS "trDate",
     COALESCE((SELECT SUM(r.amount)::float8 FROM "Refund" r WHERE r."entitlementId" = e.id), 0) AS "refundTotal",
     (SELECT COUNT(*)::int FROM "ContactAttempt" a WHERE a."entitlementId" = e.id AND a.kind = 'follow' AND a.voided = false AND a.answered = false) AS unanswered
@@ -99,6 +104,7 @@ export async function loadLight(where: Prisma.EntitlementWhereInput, followDays:
       kind: c.kind, serviceName: r.serviceName, serviceId: r.serviceId, stage: c.stage, missing: c.missing,
       case: { name: r.caseName, phone: r.casePhone, recvName: r.recvName, recvIdNo: r.recvIdNo, recvMethod: r.recvMethod, recvPhone: r.recvPhone, residencyStatus: r.residencyStatus, residencyExpiry: r.residencyExpiry },
       prev: prevMap.get(`${r.lineId}|${addMonths(r.month, -1)}`) ?? null,
+      hasOv: !!r.hasOv,
     };
   });
 }

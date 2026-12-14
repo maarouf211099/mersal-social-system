@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { addMonths } from "./months";
-import { pickRecv, recvMissing } from "./recv";
+import { ovOf, pickRecv, recvMissing, type OvFields } from "./recv";
 import { isResolved, netReceived, stageOf, transferredAmount, type Kind, type Stage } from "./stage";
 
 export const ENT_INCLUDE = {
@@ -31,13 +31,16 @@ export type Ent = Raw & {
   unanswered: number; followDone: boolean; settled: boolean; missing: string[];
   /** الشهر اللي فات لنفس الخدمة (null = مفيش) */
   prev: PrevEnt | null;
+  /** الحقول المعدلة للشهر ده بس */
+  ov: OvFields;
 };
 
 type Core = Omit<PrevRaw, "line" | "case"> & { line: { service: { kind: string; needsFollow: boolean; name: string } } & Partial<Record<string, unknown>>; case: { phone: string } & Partial<Record<string, unknown>> };
 
 /** المرحلة وباقي الحسابات (مشتركة بين الاستحقاق والشهر اللي فات) */
 function compute(raw: Core, prevResolved: boolean | null, followDays: number) {
-  const recvCase = { ...raw.case, ...pickRecv(raw.line as never), confirmCall: !!(raw.line as { confirmCall?: boolean }).confirmCall } as { confirmCall: boolean; phone: string; recvPhone: string; recvName: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string };
+  // تعديل الشهر ده (لو موجود) بيغطي على بيانات الخدمة والحالة
+  const recvCase = { ...raw.case, ...pickRecv(raw.line as never), confirmCall: !!(raw.line as { confirmCall?: boolean }).confirmCall, ...ovOf((raw as { override?: unknown }).override) } as { confirmCall: boolean; phone: string; recvPhone: string; recvName: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string };
   const kind = raw.line.service.kind as Kind;
   const amountN = Number(raw.amount);
   const refundTotal = raw.refunds.reduce((s, r) => s + Number(r.amount), 0);
@@ -55,14 +58,16 @@ function compute(raw: Core, prevResolved: boolean | null, followDays: number) {
 
 function enrich(raw: Raw, prev: PrevEnt | null, followDays: number): Ent {
   // بيانات الاستلام بتاعة الخدمة نفسها (مش الحالة): e.case.recv* / residency* هنا = قيم الخدمة
-  const e = { ...raw, case: { ...raw.case, ...pickRecv(raw.line) } };
+  // + تعديل الشهر ده بس (override) لو موجود
+  const ov = ovOf(raw.override);
+  const e = { ...raw, case: { ...raw.case, ...pickRecv(raw.line), ...ov } };
   const c = compute(raw as unknown as Core, prev ? isResolved(prev.stage, prev.settled) : null, followDays);
   const transferred = transferredAmount({ transfer: c.transfer, legacySent: e.legacySent, kind: c.kind, amount: c.amountN });
   return {
     ...e, stage: c.stage, kind: c.kind, serviceName: e.line.service.name, amountN: c.amountN, transferred, refundTotal: c.refundTotal,
     received: netReceived(c.stage, transferred, c.amountN, c.refundTotal), unanswered: c.unanswered,
     followDone: e.followResult !== "none" || e.attempts.some((a) => a.answered) || c.unanswered >= 3,
-    settled: !!e.settledHow, missing: c.missing, prev,
+    settled: !!e.settledHow, missing: c.missing, prev, ov,
   };
 }
 
