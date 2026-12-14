@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createDecision } from "@/actions/decisions";
 import { ActionForm, Submit } from "./forms";
 import { CaseFields, RecvFields } from "./CaseFields";
+import { RECV_KEYS } from "@/lib/recv";
 
 // نفس اختيارات الفلتر برا
 const DEC_STATUSES: [string, string][] = [["active", "مستمرة"], ["stopped", "متوقفة"], ["ended", "تمت"], ["withdrawn", "استبعاد"], ["closed", "غلق"]];
@@ -70,7 +71,8 @@ export function DecisionForm({ services, cases, init, canOverride }: {
           <CaseFields c={{ ...found, birthDate: found.birthDate ? new Date(found.birthDate) : null }} part="basic" />
           <h3 className="section-title"><span>بيانات الاستلام للخدمات اللي في القرار ده</span></h3>
           <RecvFields v={found.recv[0]} prefix="nr_" />
-          <p className="muted">تعديل بيانات الحالة بيتسجل في سجل التعديلات. بيانات الاستلام دي بتتسجل على كل خدمات القرار الجديد بس (الخدمات القديمة زي ما هي — تتعدل من «تعديل البيانات» في ملف الحالة).</p>
+          {RECV_KEYS.map((k) => <input key={k} type="hidden" name={`nr0_${k}`} value={String(found.recv[0]?.[k] ?? "")} />)}
+          <p className="muted">تعديل بيانات الحالة بيتسجل في سجل التعديلات. اللي تغيّره من بيانات الاستلام دي بيتسجل على كل خدمات القرار الجديد بس (الباقي بياخد بيانات نفس الخدمة أو نوعها — الكارت لوحده) (الخدمات القديمة زي ما هي — تتعدل من «تعديل البيانات» في ملف الحالة).</p>
         </div>
       )}
       {found && (

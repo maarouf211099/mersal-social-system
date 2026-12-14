@@ -11,6 +11,11 @@ import { logAudit, logOp } from "@/lib/ops";
 import { expandAllMatching } from "@/lib/renewal-list";
 import { currentMonth, fmtMonth, isMonth, spanMonths } from "@/lib/months";
 
+function changedRecv<T extends Record<string, string | undefined>>(cur: T, before: T, hasBefore: boolean): Partial<T> {
+  if (!hasBefore) return cur;
+  return Object.fromEntries(Object.entries(cur).filter(([k, v]) => (v ?? "") !== (before[k] ?? ""))) as Partial<T>;
+}
+
 async function nextDecisionNo(): Promise<string> {
   const rows = await prisma.decision.findMany({ select: { no: true } });
   let max = 0;
@@ -79,7 +84,9 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
     const editData = !!existing && str(f, "editData") === "1";
     const casePatch = editData ? readCaseFields(f) : {};
     if (editData && !casePatch.name) fail("اسم الحالة مطلوب.");
-    const recvOverride = editData ? readRecvFields(f, "nr_") : {};
+    // بيانات الاستلام في «تعديل بيانات الحالة / الاستلام» متعبّية من أول خدمة (ممكن تكون كارت SMS) —
+    // فاللي اتغيّر بس هو اللي بيتسجل على كل خدمات القرار، والباقي كل خدمة بتاخده من نفس الخدمة أو نوعها
+    const recvOverride = editData ? changedRecv(readRecvFields(f, "nr_"), readRecvFields(f, "nr0_"), f.has("nr0_recvName")) : {};
     const recvOf: Awaited<ReturnType<typeof recvDefaults>>[] = [];
     for (const l of lines) recvOf.push({ ...(await recvDefaults(prisma, code, l.svc.id)), ...recvOverride });
     await prisma.$transaction(async (tx) => {

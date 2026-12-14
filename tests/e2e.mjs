@@ -565,7 +565,7 @@ await go(`/data?m=${month}`);
 ok((await p.locator("tr", { hasText: "5001" }).allInnerTexts()).join(" ").includes("مكالمة تأكيد البيانات"), "الحالة نزلت «استكمال البيانات» لمكالمة تأكيد رغم إن بياناتها موجودة");
 await go(`/cycle?m=${month}&kind=in_kind`);
 await p.locator("tr", { hasText: "5001" }).filter({ hasText: "فوط صحية" }).locator("td.stage-cell a").first().click(); await p.waitForURL(/\/cycle\/c/); await p.waitForLoadState("networkidle");
-ok((await p.getByLabel("اسم المستلم").inputValue()) === "مستلم اختبار", "البيانات القديمة فضلت زي ما هي");
+ok((await p.getByLabel("اسم المستلم").inputValue()) === "مستلم من فورم القرار", "البيانات القديمة فضلت زي ما هي (من خدمة عينية قبلها — نفس النوع)");
 await p.getByLabel("نتيجة المكالمة *").selectOption("confirmed");
 ok((await submit("حفظ النتيجة")).includes("اكتملت بيانات الاستلام"), "مكالمة التأكيد بتطلّع الخدمة من «استكمال البيانات»");
 
@@ -581,6 +581,24 @@ await p.locator('select[name="svc"]').nth(1).selectOption(await svcVal("كارت
 await p.locator('input[name="amount"]').nth(1).fill("600"); await p.locator('input[name="months"]').nth(1).fill("3");
 await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5099/, { timeout: 20000 }).catch(() => {});
 ok(p.url().includes("/cases/5099"), "نفس الخدمة مرتين لنفس الحالة في نفس القرار بتتسجل");
+
+// بيانات استلام الكارت (SMS ومستلمه) مابتتنقلش لخدمة مالية جديدة — حتى لو فتحت «تعديل بيانات الحالة / الاستلام» من غير ما تغيّرها
+await go("/cases/5005/edit");
+await p.locator('select[name$="_recvMethod"]').first().selectOption("SMS");
+await p.locator('input[name$="_recvName"]').first().fill("طفل الكارت");
+await p.locator('input[name$="_recvPhone"]').first().fill("01011112222");
+await p.getByRole("button", { name: "حفظ التعديلات" }).click(); await p.waitForURL(/\/cases\/5005\?saved/);
+await go("/decisions/new?code=5005");
+await p.getByLabel("تاريخ القرار").fill(prevDay5);
+await p.getByRole("button", { name: "تعديل بيانات الحالة / الاستلام" }).click();
+ok(await p.locator('select[name="nr_recvMethod"]').inputValue() === "SMS", "خانات الاستلام في القرار متعبّية من الكارت");
+await p.locator('select[name="svc"]').first().selectOption(await svcVal("كفالة شهرية"));
+await p.locator('input[name="amount"]').first().fill("700"); await p.locator('input[name="months"]').first().fill("3");
+await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5005\?saved/, { timeout: 20000 }).catch(() => {});
+const recv5005 = (await (await p.request.get(BASE + "/api/cases/5005")).json()).recv;
+const kafala = recv5005.find((r) => r.service === "كفالة شهرية"), card5005 = recv5005.find((r) => r.service.startsWith("كارت"));
+ok(kafala && kafala.recvMethod !== "SMS" && kafala.recvName !== "طفل الكارت" && kafala.recvPhone !== "01011112222", `الكفالة الجديدة مابتاخدش SMS ومستلم الكارت (${JSON.stringify(kafala)})`);
+ok(card5005?.recvMethod === "SMS" && card5005?.recvName === "طفل الكارت", "الكارت فضل SMS بمستلمه");
 
 ok(errors.length === 0, `أخطاء المتصفح: ${errors.length ? errors.join(" | ") : "لا يوجد"}`);
 await browser.close();

@@ -58,11 +58,35 @@ export async function applyLineRecv(tx: Prisma.TransactionClient, lineId: string
 }
 
 /** بيانات استلام خدمة جديدة: من آخر خدمة بنفس النوع للحالة، وإلا آخر خدمة، وإلا بيانات الحالة القديمة */
+/** طرق استلام خاصة بالكروت — مابتتنقلش لخدمة مالية أو عينية */
+const WALLET_ONLY_CARD = ["SMS"];
+/**
+ * بيانات الاستلام الافتراضية لخدمة جديدة في قرار:
+ * 1) نفس الخدمة قبل كده للحالة ← كل البيانات
+ * 2) خدمة من نفس النوع (مالي/كارت/عيني/خدمة) ← كل البيانات
+ * 3) خدمة من نوع تاني: الكارت (SMS) مستلمه ورقمه خاصين بيه — فمن/إلى الكارت مابيتنقلش غير موقف الإقامة،
+ *    وبين المالي والعيني والخدمات بيتنقل المستلم وبياناته من غير طريقة الاستلام والفرع ورقم الاستلام
+ * 4) بيانات الحالة (من غير طريقة SMS لو الخدمة مش كارت)
+ */
 export async function recvDefaults(tx: Prisma.TransactionClient | typeof import("./prisma").prisma, caseCode: string, serviceId: string): Promise<Recv> {
   const has = { NOT: { recvName: "", recvMethod: "", residencyStatus: "" } };
-  const same = await tx.decisionLine.findFirst({ where: { caseCode, serviceId, ...has }, orderBy: [{ endMonth: "desc" }, { id: "desc" }] });
+  const order = [{ endMonth: "desc" as const }, { id: "desc" as const }];
+  const same = await tx.decisionLine.findFirst({ where: { caseCode, serviceId, ...has }, orderBy: order });
   if (same) return pickRecv(same);
-  const any = await tx.decisionLine.findFirst({ where: { caseCode, ...has }, orderBy: [{ endMonth: "desc" }, { id: "desc" }] });
-  if (any) return pickRecv(any);
-  return pickRecv(await tx.case.findUnique({ where: { code: caseCode } }));
+  const svc = await tx.service.findUnique({ where: { id: serviceId }, select: { kind: true } });
+  const kind = svc?.kind;
+  const base = pickRecv(await tx.case.findUnique({ where: { code: caseCode } }));
+  if (kind !== "card" && WALLET_ONLY_CARD.includes(base.recvMethod)) { base.recvMethod = ""; base.recvPhone = ""; }
+  if (!kind) return base;
+  const sameKind = await tx.decisionLine.findFirst({ where: { caseCode, service: { kind }, ...has }, orderBy: order });
+  if (sameKind) return pickRecv(sameKind);
+  const other = await tx.decisionLine.findFirst({ where: { caseCode, service: { kind: kind === "card" ? { not: "card" } : { notIn: ["card", kind] } }, ...has }, orderBy: order });
+  const crossCard = await tx.decisionLine.findFirst({ where: { caseCode, service: kind === "card" ? { kind: { not: "card" } } : { kind: "card" }, NOT: { residencyStatus: "" } }, orderBy: order });
+  if (other && kind !== "card") {
+    const r = pickRecv(other);
+    return { ...r, recvMethod: base.recvMethod, recvBranch: base.recvBranch, recvPhone: base.recvPhone };
+  }
+  const src = other ?? crossCard;
+  if (src && !base.residencyStatus) return { ...base, residencyStatus: src.residencyStatus, residencyExpiry: src.residencyExpiry };
+  return base;
 }
