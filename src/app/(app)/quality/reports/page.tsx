@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { userNames } from "@/lib/users";
 import { addMonths, currentMonth, fmtMonth, isMonth } from "@/lib/months";
@@ -35,7 +34,7 @@ export default async function QaReports({ searchParams }: { searchParams: SP }) 
     <>
       <PageHead title="تحليل مراجعة الجودة" sub={`شهر التنفيذ ${fmtMonth(m)} مقارنة بـ${fmtMonth(prev.month)}. نسبة الالتزام = (مطابق + نص الجزئي) ÷ (مطابق + جزئي + غير مطابق) — «غير قابل للتحقق» لوحده.`}>
         <MonthSelect value={m} options={monthOpts(m)} />
-        <Link className="btn secondary" href={`/api/quality/export?kind=report&m=${m}`}>Excel</Link>
+        <a className="btn secondary" href={`/api/quality/export?kind=report&m=${m}`} download>Excel</a>
       </PageHead>
       <QaNav current="reports" />
       <div className="kpis">

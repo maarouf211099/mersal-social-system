@@ -60,7 +60,7 @@ export default async function FindingsPage({ searchParams }: { searchParams: SP 
             );
           })}
         </Table>
-        <p className="muted"><Link href={`/api/quality/export${qs({ kind: "findings", status: st || "open", sev, staff, item })}`}>تصدير Excel</Link></p>
+        <p className="muted"><a href={`/api/quality/export${qs({ kind: "findings", status: st || "open", sev, staff, item })}`} download>تصدير Excel</a></p>
       </div>
       {can(u, "qa") && (
         <details className="card">
