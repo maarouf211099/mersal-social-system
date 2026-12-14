@@ -1,4 +1,3 @@
-import type { Prisma } from "@prisma/client";
 import { requirePageUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/perms";
@@ -13,8 +12,8 @@ import { TaskForm } from "@/components/TaskForm";
 import { Icon } from "@/components/icons";
 import { TaskTable } from "@/components/TaskTable";
 import { syncConfirmTasks } from "@/lib/confirm-tasks";
+import { TASK_OPEN, taskViewOrder, taskViewWhere } from "@/lib/tasks-view";
 
-const OPEN = { in: ["new", "in_progress"] as ("new" | "in_progress")[] };
 
 export default async function TasksPage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
@@ -24,22 +23,16 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   await syncConfirmTasks().catch((e) => console.error("[confirm-tasks]", e));
   const now = new Date();
   const st = await getSettings();
-  const base: Prisma.TaskWhereInput = {
-    ...(q ? { OR: [{ caseCode: { contains: q } }, { title: { contains: q, mode: "insensitive" } }] } : {}),
-    ...(who ? { assigneeId: who } : {}),
-  };
-  const byView: Record<string, Prisma.TaskWhereInput> = {
-    open: { status: OPEN }, unassigned: { status: OPEN, assigneeId: null }, late: { status: OPEN, dueAt: { lt: now } },
-    stuck: { status: "stuck" }, done: { status: "done" }, mine: { status: OPEN, assigneeId: u.id },
-  };
+  const where = taskViewWhere(view, q, who, u.id);
   const showForm = one(sp.new) === "1" || can(u, "assign");
-  const [rows, names, load, ops] = await Promise.all([
-    prisma.task.findMany({ where: { ...base, ...(byView[view] ?? byView.open) }, orderBy: view === "done" ? { completedAt: "desc" } : [{ dueAt: "asc" }], take: 500 }),
+  const [rows, total, names, load, ops] = await Promise.all([
+    prisma.task.findMany({ where, orderBy: taskViewOrder(view), take: 500 }),
+    prisma.task.count({ where }),
     userNames(),
-    prisma.task.groupBy({ by: ["assigneeId"], where: { status: OPEN }, _count: true }),
+    prisma.task.groupBy({ by: ["assigneeId"], where: { status: TASK_OPEN }, _count: true }),
     prisma.opType.findMany({ where: { isActive: true, auto: false }, orderBy: { sort: "asc" }, select: { name: true, team: true } }),
   ]);
-  const lateBy = await prisma.task.groupBy({ by: ["assigneeId"], where: { status: OPEN, dueAt: { lt: now } }, _count: true });
+  const lateBy = await prisma.task.groupBy({ by: ["assigneeId"], where: { status: TASK_OPEN, dueAt: { lt: now } }, _count: true });
   const caseNames = await caseNamesFor(rows.map((t) => t.caseCode));
   const views = [["open", "كل المفتوحة"], ["mine", "مهامي"], ["unassigned", "غير مسندة"], ["late", "المتأخرة"], ["stuck", "المتعثرة"], ["done", "المكتملة"]];
   return (
@@ -67,8 +60,11 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
         <div className="card">
           {can(u, "assign") && (
             <div className="toolbar">
-              <label className="field"><span>إسناد المحدد إلى</span><select name="to" defaultValue=""><option value="">اختار موظفاً</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <input type="hidden" name="view" value={view} /><input type="hidden" name="q" value={q} /><input type="hidden" name="who" value={who} />
+              <label className="field"><span>إسناد إلى</span><select name="to" defaultValue=""><option value="">اختار موظفاً</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <label className="field"><span>عدد المهام (بدل التحديد واحدة واحدة)</span><input type="number" name="count" min={1} max={total || 1} placeholder={`مثال: 100 · من ${total}`} style={{ width: 190 }} /></label>
               <div className="auto"><Submit className="btn primary">إسناد</Submit></div>
+              <span className="muted" style={{ flexBasis: "100%", fontSize: 12.5 }}>لو كتبت عدد: بيتسند أول العدد ده من مهام العرض الحالي ({total}{view !== "done" ? " — الأقدم موعداً الأول" : ""})، حتى لو أكتر من اللي ظاهر في الجدول. ولو سبته فاضي: بيتسند المحدد بس.</span>
             </div>
           )}
           <TaskTable rows={rows} names={names} caseNames={caseNames} selectable={can(u, "assign")} empty="لا توجد مهام في هذا العرض." />

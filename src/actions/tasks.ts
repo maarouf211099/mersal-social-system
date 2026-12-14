@@ -9,6 +9,7 @@ import { logAudit, logOp } from "@/lib/ops";
 import { getSettings } from "@/lib/settings";
 import { can } from "@/lib/perms";
 import { storeUpload } from "@/lib/files";
+import { taskViewOrder, taskViewWhere } from "@/lib/tasks-view";
 
 export async function createTask(_p: State, f: FormData): Promise<State> {
   return run("task", async (u) => {
@@ -62,14 +63,23 @@ export async function updateTaskStatus(_p: State, f: FormData): Promise<State> {
 
 export async function assignTasks(_p: State, f: FormData): Promise<State> {
   return run("assign", async (u) => {
-    const ids = strs(f, "ids"), to = str(f, "to");
-    if (!ids.length) fail("حدد مهمة واحدة على الأقل.");
+    const to = str(f, "to"), countIn = str(f, "count");
     if (!to) fail("اختار الموظف.");
     const user = await prisma.user.findUnique({ where: { id: to } });
     if (!user || !user.isActive) fail("الموظف غير موجود أو موقوف.");
+    let ids = strs(f, "ids");
+    const count = countIn ? Math.floor(Number(countIn)) : 0;
+    if (countIn && !(count >= 1 && count <= 10000)) fail("اكتب عدد صحيح من 1 لـ10000.");
+    if (count) {
+      // أول «العدد» من مهام العرض الحالي (نفس فلتر وترتيب الصفحة) — المفتوحة بس
+      const where = taskViewWhere(str(f, "view") || "open", str(f, "q"), str(f, "who"), u.id);
+      ids = (await prisma.task.findMany({ where: { AND: [where, { status: { in: ["new", "in_progress", "stuck"] } }] }, orderBy: taskViewOrder(str(f, "view")), take: count, select: { id: true } })).map((t) => t.id);
+      if (!ids.length) fail("مفيش مهام مفتوحة في العرض ده.");
+    }
+    if (!ids.length) fail("حدد مهمة واحدة على الأقل أو اكتب العدد.");
     const r = await prisma.task.updateMany({ where: { id: { in: ids }, status: { in: ["new", "in_progress", "stuck"] } }, data: { assigneeId: to } });
-    await prisma.auditLog.create({ data: { userId: u.id, action: "tasks_assigned", target: user!.name, meta: { count: r.count } } });
-    return `أُسندت ${r.count} مهمة إلى ${user!.name}.`;
+    await prisma.auditLog.create({ data: { userId: u.id, action: "tasks_assigned", target: user!.name, meta: { count: r.count, ...(count ? { byCount: count } : {}) } } });
+    return `أُسندت ${r.count} مهمة إلى ${user!.name}${count && r.count < count ? ` (المتاح كان ${r.count} بس)` : ""}.`;
   });
 }
 

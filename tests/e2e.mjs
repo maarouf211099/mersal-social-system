@@ -332,6 +332,10 @@ const people = p.locator("details.new-task .person");
 const nPeople = Math.min(2, await people.count());
 for (let i = 0; i < nPeople; i++) await people.nth(i).click();
 ok((await submit(nPeople > 1 ? `إسناد المهمة لـ ${nPeople} موظفين` : "إنشاء المهمة")).includes(nPeople > 1 ? `لـ ${nPeople} موظفين` : "تم إنشاء المهمة"), "إسناد مهمة من نوع محدد لموظفين بمدة شهر");
+await go("/tasks?view=open");
+await p.locator('select[name="to"]').selectOption({ index: 1 });
+await p.locator('input[name="count"]').fill("2");
+ok(/أُسندت [12] مهمة/.test(await submit("إسناد")), "إسناد عدد من المهام مرة واحدة (بدل التحديد واحدة واحدة)");
 
 // ── القرار غير المستمر للحصر بس: بيطلع من استكمال البيانات ودورة الصرف
 await go("/decisions/new");
