@@ -49,10 +49,8 @@ export default async function QaReports({ searchParams }: { searchParams: SP }) 
       {support.length > 0 && (
         <div className="alert warn">محتاجين تدريب أو دعم (التزام أقل من 80% أو 3 «غير مطابق» أو أكتر): {support.map((r) => `${names.name(r.key)} (${pctOf(r.rate)} · ${r.fail} غير مطابق)`).join("، ")}</div>
       )}
-      <div className="grid2">
-        <Breakdown title="لكل موظف" rows={cur.byStaff} label={(k) => names.name(k || null)} />
-        <Breakdown title="لكل خدمة" rows={cur.byService} label={(k) => k} />
-      </div>
+      <Breakdown title="لكل موظف" rows={cur.byStaff} label={(k) => (k ? names.name(k) : "مش محدد")} />
+      <Breakdown title="لكل خدمة" rows={cur.byService} label={(k) => k} />
       <Breakdown title="لكل بند (الأكتر «غير مطابق» فوق)" rows={[...cur.byItem].sort((a, b) => b.fail - a.fail || (a.rate ?? 2) - (b.rate ?? 2))} label={(k) => k} />
       <div className="card">
         <h2>أكتر الأسباب الجذرية تكرارًا</h2>

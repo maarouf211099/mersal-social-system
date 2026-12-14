@@ -47,6 +47,7 @@ p { margin: 0; }
 .strong { font-weight: 600; }
 .nowrap { white-space: nowrap; }
 .num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; display: inline-block; }
+td.num, th.num { display: table-cell; }
 .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; direction: ltr; unicode-bidi: isolate; display: inline-block; }
 .spacer { flex: 1; }
 .right { margin-inline-start: auto; }
@@ -598,3 +599,5 @@ tr.total-row td { background: var(--bg-3); font-weight: 600; }
 .qa-ev b { font-weight: 700; color: var(--text-2); }
 .qa-review td { vertical-align: top; }
 .qa-review select { min-width: 150px; }
+.qa-ev-list { display: flex; flex-direction: column; gap: 2px; flex-basis: 100%; }
+.qa-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 280px; }

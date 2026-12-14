@@ -56,10 +56,10 @@ export default async function SamplePage({ params }: { params: Promise<{ id: str
                 <td>{names.name(c.staffId)}</td>
                 <td className="num">{fmtDate(c.executedAt)}</td>
                 <td><Badge tone={c.reason === "random" ? "" : "warn"}>{REASON_LABELS[c.reason] ?? c.reason}</Badge><span className="cell-sub">{c.reasonNote}</span></td>
-                <td className="nowrap">
+                <td><div className="qa-chips">
                   {(["ok", "partial", "fail", "nv", "na"] as const).filter((k) => t[k]).map((k) => <Badge key={k} tone={VERDICT_TONE[k]}>{VERDICT_LABELS[k]} {t[k]}</Badge>)}
                   {empty > 0 && <Badge>للمراجع {empty}</Badge>}
-                </td>
+                </div></td>
                 <td>{c.approvedAt ? <Badge tone="ok">معتمد</Badge> : <Badge tone="warn">لسه</Badge>}{c.staffIds.includes(u.id) && !c.approvedAt && <span className="cell-sub">إنت شاركت في التنفيذ</span>}</td>
                 <td><Link className="btn small secondary" href={`/quality/samples/${s.id}/${c.id}`}>{c.approvedAt ? "عرض" : "مراجعة"}</Link></td>
               </tr>

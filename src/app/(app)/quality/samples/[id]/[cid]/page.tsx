@@ -13,12 +13,39 @@ import { ActionForm, Submit } from "@/components/forms";
 import { QaNav } from "../../../nav";
 
 /** الدليل بشكل مقروء (تواريخ وأعداد بس — مفيش بيانات شخصية) */
+const EV_LABELS: Record<string, string> = {
+  months: "الشهور", month: "الشهر", v: "الحكم", sentAt: "اتبعت", firstCall: "أول مكالمة", attempts: "المحاولات", paid: "اتصرف",
+  follow: "المتابعة", confirmedAt: "التأكيد", operations: "العمليات", sixth: "المحاولة السادسة", permit: "إذن الصرف", deadline: "الميعاد",
+  end: "نهاية القرار", at: "التاريخ", receivedAt: "الاستلام", ref: "مرجع الإيصال", complaints: "الشكاوى", reason: "السبب", answered: "اترد",
+  how: "الطريقة", kind: "النوع", items: "البنود", opsMonth: "شهر التشغيل", batch: "الدفعة", toPurchaseAt: "اتحوّل للشراء", orderAt: "أمر الشراء",
+  purchaseRef: "مرجع الشراء", qty: "الكمية", amount: "المبلغ", inkindDays: "الأيام", decision: "القرار", transfer: "التحويل", lte: "لحد",
+};
+const EV_VALUES: Record<string, string> = { none: "مفيش", no_answer: "لا رد", ...VERDICT_LABELS };
+function evValue(k: string, v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "boolean") return v ? "نعم" : "لا";
+  if (Array.isArray(v)) return v.map((x) => evValue(k, x)).join("، ");
+  if (typeof v === "object") return Object.entries(v as Record<string, unknown>).map(([a, b]) => `${EV_LABELS[a] ?? a}: ${evValue(a, b)}`).join(" · ");
+  const t = String(v);
+  if (/^\d{4}-\d{2}$/.test(t)) return fmtMonth(t);
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return fmtDate(t.length > 10 ? new Date(t) : new Date(`${t}T12:00:00`));
+  return EV_VALUES[t] ?? t;
+}
 function Evidence({ e }: { e: unknown }) {
   if (!e || typeof e !== "object") return null;
-  const entries = Object.entries(e as Record<string, unknown>).filter(([, v]) => v !== null && v !== undefined && v !== "");
+  const entries = Object.entries(e as Record<string, unknown>).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length));
   if (!entries.length) return null;
-  const show = (v: unknown): string => Array.isArray(v) ? v.map((x) => (x && typeof x === "object" ? Object.entries(x).map(([k, y]) => `${k}: ${y ?? "—"}`).join("، ") : String(x))).join(" | ") : typeof v === "boolean" ? (v ? "نعم" : "لا") : String(v);
-  return <div className="cell-sub qa-ev">{entries.map(([k, v]) => <span key={k}><b>{k}</b> {show(v)}</span>)}</div>;
+  return (
+    <div className="cell-sub qa-ev">
+      {entries.map(([k, v]) =>
+        Array.isArray(v) && v.some((x) => x && typeof x === "object") ? (
+          <div key={k} className="qa-ev-list"><b>{EV_LABELS[k] ?? k}</b>{v.map((x, i) => <span key={i}>{evValue(k, x)}</span>)}</div>
+        ) : (
+          <span key={k}><b>{EV_LABELS[k] ?? k}</b> {evValue(k, v)}</span>
+        ),
+      )}
+    </div>
+  );
 }
 
 export default async function ReviewPage({ params }: { params: Promise<{ id: string; cid: string }> }) {
