@@ -242,7 +242,9 @@ export async function sendBatch(_p: State, f: FormData): Promise<State> {
         const code = `B-${month}-${kind}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
         codes.push(code);
         const b = await tx.paymentBatch.create({ data: { code, month, kind, count: list.length, total, userId: u.id } });
-        await tx.entitlement.updateMany({ where: { id: { in: list.map((e) => e.id) } }, data: { sentAt: new Date(), sentById: u.id, batchId: b.id } });
+        // sentAt: null — لو حد بعت نفس الاستحقاق في نفس اللحظة من شاشة تانية، الدفعة كلها تترجع بدل ما يتبعت مرتين
+        const sent = await tx.entitlement.updateMany({ where: { id: { in: list.map((e) => e.id) }, sentAt: null }, data: { sentAt: new Date(), sentById: u.id, batchId: b.id } });
+        if (sent.count !== list.length) fail("فيه استحقاقات في التحديد اتبعتت من شاشة تانية دلوقتي. حدّث الصفحة وجرّب تاني.");
         // أي خدمة اتبعتت بتنزل المتابعة فوراً (فريق المتابعة يتأكد من الاستلام)
         for (const e of list.filter((x) => followRequired(x.kind, x.line.service.needsFollow))) {
           await tx.task.create({ data: { kind: "follow", title: kind === "financial" ? "مكالمة متابعة صرف" : "مكالمة متابعة استلام", opType: AUTO_OPS.follow, caseCode: e.caseCode, entitlementId: e.id, assigneeId: st.assign.follow || null, dueAt: due(st.followDays), createdById: u.id } });
@@ -373,6 +375,10 @@ export async function recordRefund(_p: State, f: FormData): Promise<State> {
     if (!date || !reason) fail("تاريخ الاسترداد وسببه إلزاميان.");
     const full = e!.refundTotal + amount >= e!.transferred - 0.001;
     await prisma.$transaction(async (tx) => {
+      // نقفل الاستحقاق ونعيد حساب المسترد جوه المعاملة — استردادين في نفس اللحظة مايعدّوش قيمة التحويل
+      await tx.$queryRaw`SELECT id FROM "Entitlement" WHERE id = ${id} FOR UPDATE`;
+      const done = await tx.refund.aggregate({ where: { entitlementId: id }, _sum: { amount: true } });
+      if (amount > e!.transferred - Number(done._sum.amount ?? 0) + 0.001) fail("اتسجل استرداد تاني على الاستحقاق ده دلوقتي. حدّث الصفحة وراجع المتبقي.");
       await tx.refund.create({ data: { entitlementId: id, caseCode: e!.caseCode, month: e!.month, transferAmount: e!.transferred, amount, date: date!, reason, ref: e!.transfer?.ref ?? "", type: full ? "full" : "partial", settlement: settle, how, note, userId: u.id, ...(settle === "settled" ? { settledAt: new Date(), settledById: u.id } : {}) } });
       if (full && settle === "settled") await applyPolicy(tx, id, how, u.id, `استرداد كلي: ${reason}`);
       await logOp(tx, u.id, AUTO_OPS.refund, { caseCode: e!.caseCode, date: date!, result: `${full ? "كلي" : "جزئي"} · ${money(amount)} ج · ${reason}`, ref: id });
@@ -403,6 +409,9 @@ export async function completeAction(_p: State, f: FormData): Promise<State> {
     const taskId = str(f, "taskId"), result = str(f, "result");
     if (!result) fail("اكتب ما تم تنفيذه.");
     const t = await prisma.task.findUniqueOrThrow({ where: { id: taskId } });
+    if (t.kind !== "action") fail("المهمة دي مش مهمة معالجة.");
+    if (!["new", "in_progress", "stuck"].includes(t.status)) fail("المهمة دي مقفولة من قبل.");
+    if (t.assigneeId && t.assigneeId !== u.id && !can(u, "assign")) fail("المهمة مسندة لموظف آخر.");
     await prisma.$transaction(async (tx) => {
       await tx.task.update({ where: { id: taskId }, data: { status: "done", completedAt: new Date(), completedById: u.id, result } });
       await logOp(tx, u.id, AUTO_OPS.action, { caseCode: t.caseCode, result, ref: t.entitlementId ?? "" });
