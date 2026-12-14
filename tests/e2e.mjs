@@ -110,6 +110,9 @@ await p.goto(entUrl, { waitUntil: "networkidle" });
 ok((await submit("رجوع لبيانات الحالة والقرار")).includes("رجع"), "رجوع الشهر لبيانات الحالة والقرار");
 await p.goto(entUrl, { waitUntil: "networkidle" });
 ok(await p.locator(".month-ov").count() === 0 && (await p.locator("main").innerText()).includes("1,000"), "الشهر رجع بقيمة القرار");
+await go(`/cycle?m=${month}`);
+await p.locator("a", { hasText: "تعديل للشهر ده بس" }).first().click(); await p.waitForURL(/edit=1/); await p.waitForLoadState("networkidle");
+ok(await p.locator("details#month-edit[open]").count() === 1, "زرار «تعديل للشهر ده بس» من دورة الصرف بيفتح فورم الشهر");
 
 // ── الإرسال في دفعة ثم التحويل
 await go(`/cycle?m=${month}`);

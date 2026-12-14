@@ -22,9 +22,10 @@ import { Badge } from "@/components/ui";
 import { Steps } from "@/components/Steps";
 import { Attachments } from "@/components/Attachments";
 
-export default async function EntitlementPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EntitlementPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const u = await requirePageUser();
   const { id } = await params;
+  const openEdit = (await searchParams).edit === "1";
   const st = await getSettings();
   const e = await loadEnt(id, st.followDays);
   if (!e) notFound();
@@ -50,7 +51,9 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
   const ovKeys = (Object.keys(e.ov) as (typeof OV_KEYS)[number][]);
   const amountFrom = (e.override as { amountFrom?: number } | null)?.amountFrom;
   const hasOv = !!e.override;
-  const editable = !e.sentAt && !e.legacySent && !e.stoppedAt;
+  // الشهر يتعدل لحد ما يتحوّل أو يتسلم أو يتوقف — والمبلغ قبل الإرسال بس
+  const editable = !e.stoppedAt && !e.legacySent && !e.transfer && !["recv", "deliv", "stop", "refund"].includes(e.stage);
+  const amountEditable = editable && !e.sentAt && can(u, "generate");
   const baseOf = (k: string) => k === "phone" || k === "phone2" ? String((c as Record<string, unknown>)[k] ?? "") : String((e.line as Record<string, unknown>)[k] ?? "");
   const labelOf = (k: string) => CASE_FIELDS.find((x) => x[0] === k)?.[1] ?? k;
   const policyOpts = Object.entries(POLICY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>);
@@ -104,7 +107,7 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
       </div>
 
       {editable && e.stage !== "missing" && can(u, "confirm") && (
-        <details className="box" style={{ marginBottom: 14 }}>
+        <details className="box" id="month-edit" style={{ marginBottom: 14 }} open={openEdit}>
           <summary>تعديل بيانات الشهر ده بس ({fmtMonth(e.month)})</summary>
           <ActionForm action={editMonth}>
             <input type="hidden" name="entId" value={e.id} />
@@ -114,7 +117,7 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
             <h3 className="section-title"><span>بيانات الاستلام للشهر ده</span></h3>
             <RecvFields v={effRecv} />
             <div className="fgrid">
-              <label className="field"><span>المبلغ للشهر ده (القرار: {money(e.line.amount)} ج)</span><input type="number" name="amount" min={0} step="0.01" defaultValue={Number(e.baseAmount)} disabled={!can(u, "generate")} /></label>
+              <label className="field"><span>المبلغ للشهر ده (القرار: {money(e.line.amount)} ج)</span><input type="number" name="amount" min={0} step="0.01" defaultValue={Number(e.baseAmount)} disabled={!amountEditable} title={e.sentAt ? "المبلغ اتبعت في الدفعة" : undefined} /></label>
               <label className="field grow"><span>سبب التعديل</span><input name="note" placeholder="مثال: المستلم الشهر ده أخو الحالة" /></label>
             </div>
             <div><Submit>حفظ للشهر ده بس</Submit></div>
@@ -124,7 +127,7 @@ export default async function EntitlementPage({ params }: { params: Promise<{ id
 
       {/* ── الإجراء المطلوب حسب المرحلة ── */}
       {e.stage === "missing" && can(u, "confirm") && (
-        <div className="card"><div className="card-title"><h2>مكالمة استكمال بيانات الاستلام</h2></div>
+        <div className="card" id="month-edit"><div className="card-title"><h2>مكالمة استكمال بيانات الاستلام</h2></div>
           {e.missing.length > 0 && <div className="alert warn">ناقص: <b>{e.missing.join("، ")}</b>. الحالة مش هتتبعت ولا هتنزل المتابعة لحد ما تكمل.</div>}
           <ActionForm action={confirmData}>
             <input type="hidden" name="entId" value={e.id} />

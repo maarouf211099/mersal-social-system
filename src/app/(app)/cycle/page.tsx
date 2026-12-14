@@ -50,6 +50,7 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
   const resSoon = all.filter((e) => isSoon(e.case.residencyExpiry)).length;
   const exportHref = (extra: Record<string, string | undefined>) => `/api/export/cycle${qs({ ...base, stage: stage || undefined, ...extra, format: "xlsx" })}`;
   const svcName = services.find((s) => s.id === svc)?.name;
+  const canEditMonth = can(u, "confirm");
   return (
     <>
       <PageHead title="دورة الصرف" sub="اختار النوع والخدمة ← توليد الاستحقاقات ← الكامل بياناته يتبعت في دفعة ← ينزل المتابعة. الناقص بياناته بيكمل الأول في «استكمال البيانات».">
@@ -123,7 +124,7 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
                 <td className="nowrap">{fmtMonth(e.line.endMonth)}</td>
                 <td style={{ minWidth: 150 }}>{e.missing.length ? <span title={e.missing.join("، ")}><Badge tone="warn">ناقصة</Badge><span className="cell-sub">{e.missing.join("، ")}</span></span> : <Badge tone="ok">مكتملة</Badge>}</td>
                 <td className="nowrap">{(() => { const pv = prevOf.get(e.id); return pv ? <Link href={`/cycle/${pv.id}`} title="فتح الشهر اللي فات"><StageBadge stage={pv.stage} kind={pv.kind} /><span className="cell-sub">{fmtMonth(pv.month)}{pv.stoppedReason ? ` · ${pv.stoppedReason}` : ""}</span></Link> : <span className="muted">مفيش (أول شهر)</span>; })()}</td>
-                <td className="stage-cell"><Link href={`/cycle/${e.id}`}><StageBadge stage={e.stage} kind={e.kind} /></Link><Steps e={e} />{e.sentAt && <span className="cell-sub">أُرسل {fmtTs(e.sentAt)} · {names.name(e.sentById)}</span>}{e.transfer && <span className="cell-sub">{e.transfer.method} · <span className="num">{e.transfer.ref}</span></span>}{e.stoppedAt && e.stoppedReason && <span className="cell-sub">{e.stoppedReason}</span>}</td>
+                <td className="stage-cell"><Link href={`/cycle/${e.id}`}><StageBadge stage={e.stage} kind={e.kind} /></Link><Steps e={e} />{e.sentAt && <span className="cell-sub">أُرسل {fmtTs(e.sentAt)} · {names.name(e.sentById)}</span>}{e.transfer && <span className="cell-sub">{e.transfer.method} · <span className="num">{e.transfer.ref}</span></span>}{e.stoppedAt && e.stoppedReason && <span className="cell-sub">{e.stoppedReason}</span>}{canEditMonth && !e.stoppedAt && !e.legacySent && !e.transfer && !["recv", "deliv", "stop", "refund"].includes(e.stage) && <span className="cell-sub"><Link href={`/cycle/${e.id}?edit=1#month-edit`}>✎ تعديل للشهر ده بس</Link></span>}</td>
               </tr>
             ))}
           </Table>
