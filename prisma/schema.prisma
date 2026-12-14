@@ -13,11 +13,11 @@ datasource db {
 
 // ───────────── المستخدمون والصلاحيات ─────────────
 enum Role {
-  admin      // مدير: كل حاجة + الإعدادات والمستخدمين
+  admin // مدير: كل حاجة + الإعدادات والمستخدمين
   supervisor // مشرف: التشغيل + الإسناد والاعتماد والإرجاع والإيقاف
-  finance    // مالي: التحويلات والاستردادات + التشغيل اليومي
-  staff      // موظف: الحالات والقرارات والتأكيد والإرسال والمتابعة والعمليات
-  viewer     // قراءة فقط
+  finance // مالي: التحويلات والاستردادات + التشغيل اليومي
+  staff // موظف: الحالات والقرارات والتأكيد والإرسال والمتابعة والعمليات
+  viewer // قراءة فقط
 }
 
 model User {
@@ -39,39 +39,39 @@ model User {
 
 // ───────────── MASTER الحالات ─────────────
 model Case {
-  code          String    @id // كود الحالة — لا يتكرر
-  name          String
-  birthDate     DateTime? @db.Date
-  gender        String    @default("")
-  nationality   String    @default("")
-  familySize    Int?
-  governorate   String    @default("")
-  address       String    @default("")
-  phone         String    @default("")
-  phone2        String    @default("")
-  unhcr         String    @default("") // رقم المفوضية
+  code            String    @id // كود الحالة — لا يتكرر
+  name            String
+  birthDate       DateTime? @db.Date
+  gender          String    @default("")
+  nationality     String    @default("")
+  familySize      Int?
+  governorate     String    @default("")
+  address         String    @default("")
+  phone           String    @default("")
+  phone2          String    @default("")
+  unhcr           String    @default("") // رقم المفوضية
   // بيانات الاستلام هنا قيم افتراضية قديمة بس — الفعلي على كل خدمة (DecisionLine)
-  recvMethod    String    @default("") // طريقة الاستلام
-  recvName      String    @default("")
-  recvPhone     String    @default("") // رقم الاستلام / المحفظة
-  recvIdNo      String    @default("")
-  recvBranch    String    @default("")
-  notes         String    @default("")
+  recvMethod      String    @default("") // طريقة الاستلام
+  recvName        String    @default("")
+  recvPhone       String    @default("") // رقم الاستلام / المحفظة
+  recvIdNo        String    @default("")
+  recvBranch      String    @default("")
+  notes           String    @default("")
   // من شيت القرارات السنوي
   age             Int? // السن المسجل (لو تاريخ الميلاد مش موجود)
-  religion        String  @default("")
-  area            String  @default("") // المنطقة
-  description     String  @default("") // وصف الحالة
-  residencyStatus String  @default("") // موقف الإقامة
-  residencyExpiry String  @default("")
-  idExpiry        String  @default("") // تاريخ انتهاء الرقم القومي
-  dataConfirmed Boolean   @default(false)
-  confirmedAt   DateTime?
-  confirmedById String?
-  createdAt     DateTime  @default(now())
-  createdById   String?
-  updatedAt     DateTime  @updatedAt
-  updatedById   String?
+  religion        String    @default("")
+  area            String    @default("") // المنطقة
+  description     String    @default("") // وصف الحالة
+  residencyStatus String    @default("") // موقف الإقامة
+  residencyExpiry String    @default("")
+  idExpiry        String    @default("") // تاريخ انتهاء الرقم القومي
+  dataConfirmed   Boolean   @default(false)
+  confirmedAt     DateTime?
+  confirmedById   String?
+  createdAt       DateTime  @default(now())
+  createdById     String?
+  updatedAt       DateTime  @updatedAt
+  updatedById     String?
 
   decisions    Decision[]
   entitlements Entitlement[]
@@ -111,13 +111,13 @@ enum ServiceCycle {
 }
 
 model Service {
-  id          String       @id @default(cuid())
-  name        String       @unique
+  id          String         @id @default(cuid())
+  name        String         @unique
   kind        ServiceKind
   cycle       ServiceCycle
-  needsFollow Boolean      @default(true) // يحتاج مكالمة متابعة لاعتباره مستلم
-  isActive    Boolean      @default(true)
-  sort        Int          @default(0)
+  needsFollow Boolean        @default(true) // يحتاج مكالمة متابعة لاعتباره مستلم
+  isActive    Boolean        @default(true)
+  sort        Int            @default(0)
   lines       DecisionLine[]
 }
 
@@ -168,37 +168,37 @@ model Decision {
 }
 
 model DecisionLine {
-  id           String        @id @default(cuid())
-  decisionId   String
-  caseCode     String
-  serviceId    String
-  amount       Decimal       @db.Decimal(12, 2)
-  months       Int
-  startMonth   String // YYYY-MM
-  endMonth     String // YYYY-MM
-  mismatchNote String        @default("")
-  extendedBy   Int           @default(0)
-  beneficiary  String        @default("") // المستفيد لو غير صاحب الملف (أسرة فيها أكثر من مستفيد)
-  category     String        @default("") // تصنيف (مثلاً حفاضات: مرضية / عادية)
-  note         String        @default("")
-  status       DecisionStatus @default(active) // حالة الخدمة نفسها (مستمرة / متوقفة / تمت / استبعاد / غلق)
-  stoppedAt    DateTime? // غلق الخدمة لوحدها (مثلاً عدم الوصول للحالة شهرين)
-  stoppedById  String?
-  stopReason   String        @default("")
+  id              String         @id @default(cuid())
+  decisionId      String
+  caseCode        String
+  serviceId       String
+  amount          Decimal        @db.Decimal(12, 2)
+  months          Int
+  startMonth      String // YYYY-MM
+  endMonth        String // YYYY-MM
+  mismatchNote    String         @default("")
+  extendedBy      Int            @default(0)
+  beneficiary     String         @default("") // المستفيد لو غير صاحب الملف (أسرة فيها أكثر من مستفيد)
+  category        String         @default("") // تصنيف (مثلاً حفاضات: مرضية / عادية)
+  note            String         @default("")
+  status          DecisionStatus @default(active) // حالة الخدمة نفسها (مستمرة / متوقفة / تمت / استبعاد / غلق)
+  stoppedAt       DateTime? // غلق الخدمة لوحدها (مثلاً عدم الوصول للحالة شهرين)
+  stoppedById     String?
+  stopReason      String         @default("")
   // بيانات الاستلام بتاعة الخدمة دي (كل خدمة ليها طريقة استلام ومستلم وإقامة خاصة بيها)
-  recvMethod      String @default("")
-  recvName        String @default("")
-  recvPhone       String @default("") // رقم الاستلام / المحفظة
-  recvIdNo        String @default("")
-  recvBranch      String @default("")
-  idExpiry        String @default("")
-  residencyStatus String @default("")
-  residencyExpiry String @default("")
-  confirmCall     Boolean @default(false) // اختيار وقت تسجيل القرار: الحالة تنزل «استكمال البيانات» لمكالمة تأكيد حتى لو بياناتها موجودة
-  decision     Decision      @relation(fields: [decisionId], references: [id])
-  service      Service       @relation(fields: [serviceId], references: [id])
-  entitlements Entitlement[]
-  inKind       InKindItem[]
+  recvMethod      String         @default("")
+  recvName        String         @default("")
+  recvPhone       String         @default("") // رقم الاستلام / المحفظة
+  recvIdNo        String         @default("")
+  recvBranch      String         @default("")
+  idExpiry        String         @default("")
+  residencyStatus String         @default("")
+  residencyExpiry String         @default("")
+  confirmCall     Boolean        @default(false) // اختيار وقت تسجيل القرار: الحالة تنزل «استكمال البيانات» لمكالمة تأكيد حتى لو بياناتها موجودة
+  decision        Decision       @relation(fields: [decisionId], references: [id])
+  service         Service        @relation(fields: [serviceId], references: [id])
+  entitlements    Entitlement[]
+  inKind          InKindItem[]
 
   @@index([caseCode])
   @@index([decisionId])
@@ -263,8 +263,8 @@ model Entitlement {
   followAt     DateTime?
   followById   String?
 
-  notPaidReason String    @default("")
-  notPaidAction String    @default("")
+  notPaidReason String @default("")
+  notPaidAction String @default("")
 
   stuckReason String    @default("")
   stuckAt     DateTime?
@@ -281,22 +281,22 @@ model Entitlement {
   settledById String?
   settledNote String     @default("")
 
-  legacySent  Boolean  @default(false) // مستورد من النظام السابق كـ«تم الإرسال» بدون بيانات تحويل
-  resendCount Int      @default(0) // إعادة إرسال الكارت
+  legacySent   Boolean   @default(false) // مستورد من النظام السابق كـ«تم الإرسال» بدون بيانات تحويل
+  resendCount  Int       @default(0) // إعادة إرسال الكارت
   /// تعديل للشهر ده بس (دورة الصرف منفصلة عن الحالة والقرار): بيانات استلام / هاتف — المفاتيح الموجودة بس بتغطي على قيم الخدمة والحالة
-  override    Json?
-  overrideAt  DateTime?
+  override     Json?
+  overrideAt   DateTime?
   overrideById String?
-  createdAt  DateTime @default(now())
-  createdById String?
+  createdAt    DateTime  @default(now())
+  createdById  String?
 
-  line      DecisionLine     @relation(fields: [lineId], references: [id])
-  case      Case             @relation(fields: [caseCode], references: [code])
-  batch     PaymentBatch?    @relation(fields: [batchId], references: [id])
-  transfer  Transfer?
-  attempts  ContactAttempt[]
-  refunds   Refund[]
-  tasks     Task[]
+  line        DecisionLine     @relation(fields: [lineId], references: [id])
+  case        Case             @relation(fields: [caseCode], references: [code])
+  batch       PaymentBatch?    @relation(fields: [batchId], references: [id])
+  transfer    Transfer?
+  attempts    ContactAttempt[]
+  refunds     Refund[]
+  tasks       Task[]
   attachments Attachment[]
 
   @@unique([lineId, month])
@@ -437,28 +437,28 @@ model OpType {
 }
 
 model Operation {
-  id            String   @id @default(cuid())
+  id            String       @id @default(cuid())
   type          String
   team          String
-  weight        Decimal  @db.Decimal(6, 2)
+  weight        Decimal      @db.Decimal(6, 2)
   caseCode      String?
-  dept          String   @default("") // الجهة للعمليات العامة
-  date          DateTime @db.Date // تاريخ التنفيذ
-  status        OpStatus @default(done)
-  result        String   @default("")
-  notes         String   @default("")
-  attachment    String   @default("")
-  count         Int      @default(1)
-  ref           String   @default("")
-  auto          Boolean  @default(false)
+  dept          String       @default("") // الجهة للعمليات العامة
+  date          DateTime     @db.Date // تاريخ التنفيذ
+  status        OpStatus     @default(done)
+  result        String       @default("")
+  notes         String       @default("")
+  attachment    String       @default("")
+  count         Int          @default(1)
+  ref           String       @default("")
+  auto          Boolean      @default(false)
   userId        String // المنفذ — تلقائي
-  createdAt     DateTime @default(now()) // وقت التسجيل — تلقائي
-  returnedCount Int      @default(0)
-  returnNote    String   @default("")
-  extCode       String   @default("") // كود مش مسجل في النظام (استفسار / طلب جديد)
-  caseName      String   @default("") // اسم الحالة لو الكود مش مسجل
-  cost          Decimal? @db.Decimal(12, 2) // تكلفة الخدمة المسلّمة (للتقارير)
-  case          Case?    @relation(fields: [caseCode], references: [code])
+  createdAt     DateTime     @default(now()) // وقت التسجيل — تلقائي
+  returnedCount Int          @default(0)
+  returnNote    String       @default("")
+  extCode       String       @default("") // كود مش مسجل في النظام (استفسار / طلب جديد)
+  caseName      String       @default("") // اسم الحالة لو الكود مش مسجل
+  cost          Decimal?     @db.Decimal(12, 2) // تكلفة الخدمة المسلّمة (للتقارير)
+  case          Case?        @relation(fields: [caseCode], references: [code])
   attachments   Attachment[]
 
   @@index([date])
@@ -482,40 +482,40 @@ enum InKindStatus {
 // بند عيني واحد (صنف): من خدمة عينية «مرة واحدة» في قرار، أو طلب عيني بدون قرار (تبرعات بس)
 // القرار ممكن يتقسم لكذا بند (ثلاجة + غسالة) وكل بند بيمشي لوحده
 model InKindItem {
-  id            String       @id @default(cuid())
-  no            Int          @unique @default(autoincrement()) // رقم البند
+  id            String        @id @default(cuid())
+  no            Int           @unique @default(autoincrement()) // رقم البند
   caseCode      String // ممكن يكون كود مش مسجل (طلب بدون قرار)
-  caseName      String       @default("")
+  caseName      String        @default("")
   lineId        String? // خدمة القرار
   decisionId    String?
-  entitlementId String?      @unique // الاستحقاق القديم في دورة الصرف (لو اتنقل منه)
+  entitlementId String?       @unique // الاستحقاق القديم في دورة الصرف (لو اتنقل منه)
   opId          String? // العملية اللي سجلت الطلب
-  noDecision    Boolean      @default(false) // طلب بدون قرار: تبرعات بس ومابيروحش الشراء
+  noDecision    Boolean       @default(false) // طلب بدون قرار: تبرعات بس ومابيروحش الشراء
   category      String // نوع الخدمة (ثلاجات، غسالات، أثاث…)
   item          String // الخدمة المطلوبة / الصنف
-  details       String       @default("")
-  qty           Int          @default(1)
-  cost          Decimal      @default(0) @db.Decimal(12, 2) // تكلفة الخدمة المسلّمة
-  source        InKindSource @default(donation) // الدورة الحالية
-  donStage      String       @default("pending") // pending | allocated | dispatched | received
-  purStage      String       @default("pending") // pending | ordered | dispatched | received
-  status        InKindStatus @default(open)
-  startedAt     DateTime     @default(now()) // بداية مدة التخصيص (40 يوم)
-  donor         String       @default("") // المتبرع
-  purchaseRef   String       @default("") // رقم طلب الشراء
-  allocAt       DateTime?    @db.Date
-  donDispAt     DateTime?    @db.Date
-  orderAt       DateTime?    @db.Date
-  purDispAt     DateTime?    @db.Date
-  receivedAt    DateTime?    @db.Date
+  details       String        @default("")
+  qty           Int           @default(1)
+  cost          Decimal       @default(0) @db.Decimal(12, 2) // تكلفة الخدمة المسلّمة
+  source        InKindSource  @default(donation) // الدورة الحالية
+  donStage      String        @default("pending") // pending | allocated | dispatched | received
+  purStage      String        @default("pending") // pending | ordered | dispatched | received
+  status        InKindStatus  @default(open)
+  startedAt     DateTime      @default(now()) // بداية مدة التخصيص (40 يوم)
+  donor         String        @default("") // المتبرع
+  purchaseRef   String        @default("") // رقم طلب الشراء
+  allocAt       DateTime?     @db.Date
+  donDispAt     DateTime?     @db.Date
+  orderAt       DateTime?     @db.Date
+  purDispAt     DateTime?     @db.Date
+  receivedAt    DateTime?     @db.Date
   toPurchaseAt  DateTime?
-  autoPurchase  Boolean      @default(false) // اتنقل للشراء تلقائياً بعد المدة
-  cancelReason  String       @default("")
-  createdAt     DateTime     @default(now())
+  autoPurchase  Boolean       @default(false) // اتنقل للشراء تلقائياً بعد المدة
+  cancelReason  String        @default("")
+  createdAt     DateTime      @default(now())
   createdById   String?
-  updatedAt     DateTime     @updatedAt
+  updatedAt     DateTime      @updatedAt
   line          DecisionLine? @relation(fields: [lineId], references: [id])
-  decision      Decision?    @relation(fields: [decisionId], references: [id])
+  decision      Decision?     @relation(fields: [decisionId], references: [id])
   events        InKindEvent[]
 
   @@index([caseCode])
@@ -545,9 +545,9 @@ model InKindEvent {
 
 // ───────────── الإعدادات والتدقيق ─────────────
 model Setting {
-  key       String   @id
-  value     Json
-  updatedAt DateTime @updatedAt
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt
   updatedById String?
 }
 
@@ -612,4 +612,67 @@ model Feedback {
 
   @@unique([campaign, userId])
   @@index([campaign, createdAt])
+}
+
+// ───────────── قرارات اللجنة المسحوبة من مرسال الأونلاين (سيستم الحالات) ─────────────
+// بتتسحب كل ساعة من GET /api/audit/committee-decisions (القرارات اللي فيها خدمات اجتماعية بس) — والموظفة بتأكّد بس:
+// خانات اللجنة (الخدمة/القيمة/الكمية/المدة/التاريخ/النوع) للقراءة، وهي بتكمّل بيانات الاستلام والمسؤول.
+enum CommitteeStatus {
+  pending // في انتظار التأكيد
+  correction // طلب تصحيح للجنة — معلّق لحد ما يتعدّل في مرسال ويتسحب تاني
+  confirmed // اتأكد واتعمل قراره في السيستم
+  source_changed // اتعدّل أو اتلغى في مرسال بعد التأكيد — التنفيذ ما اتغيّرش، مستني المسؤول
+  cancelled // اتلغى في مرسال قبل التأكيد
+}
+
+model CommitteeDecision {
+  id                  String          @id @default(cuid())
+  committeeRef        Int             @unique // decision_id في مرسال
+  caseCode            String
+  caseName            String          @default("")
+  decisionDate        DateTime?       @db.Date
+  committeeType       String          @default("")
+  generalStatus       String          @default("")
+  decisionText        String          @default("")
+  lines               Json // social_lines آخر نسخة اتسحبت [{ service, action, amount, qty, months, note }]
+  deleted             Boolean         @default(false) // اتمسح في مرسال
+  sourceVersion       String // updated_at في مرسال وقت آخر سحب (زي ما بيرجع)
+  pulledAt            DateTime // آخر سحب جاب نسخة جديدة
+  firstPulledAt       DateTime        @default(now())
+  status              CommitteeStatus @default(pending)
+  confirmedById       String?
+  confirmedAt         DateTime?
+  confirmedVersion    String? // sourceVersion اللي اتأكد
+  confirmedSnapshot   Json? // النسخة اللي اتأكدت (للعرض جنب النسخة الجديدة)
+  decisionId          String?         @unique // القرار اللي اتعمل في السيستم من التأكيد
+  responsibleId       String? // المسؤول (بيجيله تنبيه لو القرار اتعدّل في المصدر)
+  correctionRequested Boolean         @default(false)
+  correctionReason    String          @default("")
+  correctionAt        DateTime?
+  correctionById      String?
+  sourceChangedAt     DateTime? // آخر مرة اتعدّل في المصدر بعد التأكيد
+  changeHandledAt     DateTime?
+  changeHandledById   String?
+  changeNote          String          @default("")
+  updatedAt           DateTime        @updatedAt
+
+  @@index([status])
+  @@index([caseCode])
+}
+
+// استبعاد خدمة لحالة بقرار لجنة: الخدمة بتقف من أول شهر مستحق بعد تاريخ القرار، ومابتدخلش أي دفعة بعده
+// (للخدمات اللي قرارها قبل أو في يوم الاستبعاد — قرار جديد بعده بيرجّعها عادي)
+model ServiceExclusion {
+  id           String   @id @default(cuid())
+  caseCode     String
+  serviceId    String
+  fromMonth    String // YYYY-MM
+  decisionDate DateTime @db.Date // تاريخ قرار الاستبعاد
+  committeeRef Int?
+  reason       String   @default("")
+  createdAt    DateTime @default(now())
+  createdById  String?
+
+  @@unique([caseCode, serviceId, committeeRef])
+  @@index([caseCode, serviceId])
 }

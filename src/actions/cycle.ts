@@ -1,5 +1,6 @@
 "use server";
 
+import { excludedEntitlementIds, excludedLineIds } from "@/lib/exclusions";
 import { prisma } from "@/lib/prisma";
 import { Prisma, type SettleHow } from "@prisma/client";
 import { addDays, dateOf, fail, num, run, str, strs, type State } from "@/lib/action";
@@ -64,7 +65,9 @@ export async function generateMonth(_p: State, f: FormData): Promise<State> {
     });
     // الشهري والتغطية: استحقاق كل شهر · مرة واحدة: مرة بس، في أول شهر يتولد فيه جوه مدته (لو ما اتنفذتش في شهر البداية)
     // العيني اللي مرة واحدة مابيدخلش دورة الصرف — بيروح «العيني» (تخصيص التبرعات / الشراء)
-    const eligible = lines.filter((l) => !isInKindService(l.service) && (l.service.cycle !== "once" || l._count.entitlements === 0));
+    // الخدمة اللي اتستبعدت بقرار لجنة مابيتولدلهاش استحقاق من أول شهر مستحق بعد قرار الاستبعاد
+    const excluded = await excludedLineIds(lines.map((l) => l.id), m);
+    const eligible = lines.filter((l) => !excluded.has(l.id) && !isInKindService(l.service) && (l.service.cycle !== "once" || l._count.entitlements === 0));
     const existing = new Set((await prisma.entitlement.findMany({ where: { month: m, lineId: { in: eligible.map((l) => l.id) } }, select: { lineId: true } })).map((e) => e.lineId));
     const todo = eligible.filter((l) => !existing.has(l.id));
     if (!todo.length) fail(`لا توجد استحقاقات جديدة لـ${fmtMonth(m)}. لا يُنشأ استحقاق بعد تاريخ نهاية القرار.`);
@@ -223,9 +226,11 @@ export async function sendBatch(_p: State, f: FormData): Promise<State> {
     const ids = strs(f, "ids");
     if (!ids.length) fail("حدد حالة واحدة على الأقل.");
     const ents = await loadEnts({ id: { in: ids } }, st.followDays);
-    const ok = ents.filter((e) => canSend(e.stage));
+    // الخدمة اللي اتستبعدت بقرار لجنة مابتدخلش أي دفعة بعد قرار الاستبعاد
+    const excl = await excludedEntitlementIds(ents.map((e) => e.id));
+    const ok = ents.filter((e) => canSend(e.stage) && !excl.has(e.id));
     const blocked = ents.length - ok.length;
-    if (!ok.length) fail("لا يوجد في التحديد ما يمكن إرساله. اللي بيانات استلامها ناقصة أو محتاجة تأكيد بتكمل الأول في «استكمال البيانات».");
+    if (!ok.length) fail(excl.size ? "التحديد كله خدمات اتستبعدت بقرار لجنة — مينفعش تدخل دفعة." : "لا يوجد في التحديد ما يمكن إرساله. اللي بيانات استلامها ناقصة أو محتاجة تأكيد بتكمل الأول في «استكمال البيانات».");
     const cycleMonth = isMonth(str(f, "m")) ? str(f, "m") : "";
     const byKind = new Map<Kind, typeof ok>();
     ok.forEach((e) => byKind.set(e.kind, [...(byKind.get(e.kind) ?? []), e]));

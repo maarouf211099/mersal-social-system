@@ -9,6 +9,7 @@ import { fail, run, str, strs, dateOf, type State } from "@/lib/action";
 import { AUTO_OPS, DEC_STATUS_LABELS } from "@/lib/constants";
 import { logAudit, logOp } from "@/lib/ops";
 import { expandAllMatching } from "@/lib/renewal-list";
+import { nextDecisionNo } from "@/lib/decision-no";
 import { currentMonth, fmtMonth, isMonth, spanMonths } from "@/lib/months";
 
 function changedRecv<T extends Record<string, string | undefined>>(cur: T, before: T, hasBefore: boolean): Partial<T> {
@@ -16,12 +17,6 @@ function changedRecv<T extends Record<string, string | undefined>>(cur: T, befor
   return Object.fromEntries(Object.entries(cur).filter(([k, v]) => (v ?? "") !== (before[k] ?? ""))) as Partial<T>;
 }
 
-async function nextDecisionNo(): Promise<string> {
-  const rows = await prisma.decision.findMany({ select: { no: true } });
-  let max = 0;
-  for (const r of rows) { const m = r.no.match(/(\d+)$/); if (m) max = Math.max(max, Number(m[1])); }
-  return `ق-${String(max + 1).padStart(2, "0")}`;
-}
 
 /** إضافة قرار (وتسجيل الحالة تلقائياً لو الكود جديد) — يمنع التعارض مع قرار ساري لنفس الخدمة */
 export async function createDecision(_p: State, f: FormData): Promise<State> {

@@ -1,0 +1,101 @@
+import Link from "next/link";
+import type { CommitteeStatus } from "@prisma/client";
+import { requirePageUser } from "@/lib/auth";
+import { can } from "@/lib/perms";
+import { prisma } from "@/lib/prisma";
+import { userNames } from "@/lib/users";
+import { fmtMonth } from "@/lib/months";
+import { fmtDate, fmtTs } from "@/lib/format";
+import { one, qs, type SP } from "@/lib/page";
+import { STATUS_LABELS, cleanLines, cycleInfo, daysSince, dueMonth, lineText, linkConfigured, maybeSync, syncState } from "@/lib/committee";
+import { syncNow } from "@/actions/committee";
+import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
+import { ActionForm, Submit } from "@/components/forms";
+
+const TABS: { key: string; label: string; st: CommitteeStatus[] }[] = [
+  { key: "pending", label: "في انتظار التأكيد", st: ["pending"] },
+  { key: "correction", label: "طلب تصحيح للجنة", st: ["correction"] },
+  { key: "changed", label: "اتعدّل في المصدر", st: ["source_changed"] },
+  { key: "confirmed", label: "اتأكدت", st: ["confirmed"] },
+  { key: "cancelled", label: "اتلغت في المصدر", st: ["cancelled"] },
+];
+const TONE: Record<CommitteeStatus, string> = { pending: "warn", correction: "bad", confirmed: "ok", source_changed: "bad", cancelled: "" };
+
+/** قرارات اللجنة المسحوبة من مرسال الأونلاين — الموظفة بتأكّد بس (بدل «تسجيل كود وقرار» يدوي) */
+export default async function CommitteePage({ searchParams }: { searchParams: SP }) {
+  const u = await requirePageUser();
+  const sp = await searchParams;
+  const tab = TABS.find((t) => t.key === one(sp.tab)) ?? TABS[0];
+  const q = one(sp.q).trim();
+  maybeSync().catch(() => {}); // لو آخر سحب عدّى عليه ساعة — في الخلفية
+  const [rows, counts, st, names] = await Promise.all([
+    prisma.committeeDecision.findMany({
+      where: { status: { in: tab.st }, ...(q ? { OR: [{ caseCode: { contains: q } }, { caseName: { contains: q } }, ...(/^\d+$/.test(q) ? [{ committeeRef: Number(q) }] : [])] } : {}) },
+      orderBy: tab.key === "confirmed" ? [{ confirmedAt: "desc" }] : [{ decisionDate: "asc" }, { committeeRef: "asc" }], take: 500,
+    }),
+    prisma.committeeDecision.groupBy({ by: ["status"], _count: true }),
+    syncState(),
+    userNames(),
+  ]);
+  const n = (s: CommitteeStatus[]) => counts.filter((c) => s.includes(c.status)).reduce((a, c) => a + c._count, 0);
+  const cyc = cycleInfo();
+  const open = tab.key === "pending" || tab.key === "correction";
+  return (
+    <>
+      <PageHead title="قرارات اللجنة" sub="بتتسحب لوحدها كل ساعة من مرسال الأونلاين (القرارات اللي فيها خدمات اجتماعية بس — من غير الطبي والمساهمة). خانات اللجنة للقراءة بس: إنتي بتكمّلي بيانات الاستلام والمسؤول وتأكّدي، ولو فيه غلط «طلب تصحيح للجنة».">
+        {can(u, "decision") && (
+          <ActionForm action={syncNow} className="inline">
+            <Submit className="btn secondary small" pendingText="جارٍ السحب…">اسحب دلوقتي</Submit>
+          </ActionForm>
+        )}
+      </PageHead>
+      <div className="muted" style={{ marginBottom: 8 }}>
+        {!linkConfigured() ? <Badge tone="bad">الربط مع مرسال الأونلاين مش متظبط (CASES_API_URL / CASES_LINK_SECRET)</Badge>
+          : <>آخر سحب: <b className="num">{st.lastRunAt ? fmtTs(new Date(st.lastRunAt)) : "—"}</b>{st.lastOkAt && <> · آخر سحب ناجح <span className="num">{fmtTs(new Date(st.lastOkAt))}</span></>}
+            {st.lastError && <> · <Badge tone="bad">{st.lastError}</Badge></>}</>}
+      </div>
+      {open && n(["pending"]) > 0 && cyc.closing && (
+        <div className="alert bad" role="alert">⏰ الدورة الحالية ({cyc.start} ← {cyc.end}) بتخلص {cyc.daysLeft === 0 ? "النهارده" : `بعد ${cyc.daysLeft} يوم`} — فيه <b>{n(["pending"])}</b> قرار لسه ما اتأكدش. أكّديهم قبل التوليد عشان صرفهم مايتأخرش.</div>
+      )}
+      <div className="tabs" role="tablist">
+        {TABS.map((t) => (
+          <Link key={t.key} role="tab" href={`/committee${qs({ tab: t.key, q: q || undefined })}`} aria-current={t.key === tab.key ? "page" : undefined}>
+            {t.label}{n(t.st) > 0 && <span className="count">{n(t.st)}</span>}
+          </Link>
+        ))}
+      </div>
+      <div className="card">
+        <form className="toolbar" action="/committee">
+          <input type="hidden" name="tab" value={tab.key} />
+          <label className="field grow"><span>بحث</span><input name="q" defaultValue={q} placeholder="كود الحالة / الاسم / رقم القرار في مرسال" /></label>
+          <div className="auto"><button className="btn secondary">بحث</button></div>
+          <span className="spacer" /><span className="muted"><b>{rows.length}</b> قرار</span>
+        </form>
+        <Table wide heads={["قرار مرسال", "الحالة", "تاريخ القرار", "من صدوره", "شهر التنفيذ المستحق", "الخدمات", "الوضع", ""]} empty="مفيش قرارات هنا.">
+          {rows.map((r) => {
+            const due = dueMonth(r.decisionDate);
+            const late = open && due != null && due <= cyc.nextDue && cyc.closing;
+            const days = daysSince(r.decisionDate);
+            return (
+              <tr key={r.id}>
+                <td className="nowrap num">#{r.committeeRef}<span className="cell-sub">{r.committeeType}</span></td>
+                <td className="nowrap"><CaseLink code={r.caseCode} name={r.caseName} /></td>
+                <td className="nowrap num">{fmtDate(r.decisionDate)}</td>
+                <td className="nowrap">{days != null ? <Badge tone={open && days > 7 ? "bad" : open && days > 3 ? "warn" : ""}>{days} يوم</Badge> : "—"}</td>
+                <td className="nowrap">{due ? <>{fmtMonth(due)}{late && <span className="cell-sub"><Badge tone="bad">الدورة بتقفل</Badge></span>}</> : "—"}</td>
+                <td>{cleanLines(r.lines).map((l, i) => <div key={i} className={l.action === "exclude" ? "text-bad" : ""}>{lineText(l)}</div>)}</td>
+                <td className="nowrap">
+                  <Badge tone={TONE[r.status]}>{STATUS_LABELS[r.status]}</Badge>
+                  {r.status === "correction" && <span className="cell-sub">{r.correctionReason}</span>}
+                  {r.status === "confirmed" && <span className="cell-sub">{names.name(r.confirmedById)} · {fmtTs(r.confirmedAt)}</span>}
+                  {r.status === "source_changed" && <span className="cell-sub">{fmtTs(r.sourceChangedAt)}{r.deleted ? " · اتمسح" : ""}</span>}
+                </td>
+                <td className="nowrap"><Link className="btn small" href={`/committee/${r.id}`}>{r.status === "pending" ? "مراجعة وتأكيد" : "فتح"}</Link></td>
+              </tr>
+            );
+          })}
+        </Table>
+      </div>
+    </>
+  );
+}

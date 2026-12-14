@@ -15,7 +15,7 @@ const PERMS: Record<Role, Perm[] | "*"> = {
 
 /** الإجراءات اللي ممكن تتدّي لموظف (المدير بس هو اللي بيدير المستخدمين والإعدادات) */
 export const ACTION_LABELS: [Perm, string][] = [
-  ["decision", "تسجيل كود وقرار"],
+  ["decision", "تسجيل كود وقرار + تأكيد قرارات اللجنة"],
   ["case", "تعديل بيانات الحالات والمرفقات"],
   ["confirm", "استكمال بيانات الاستلام (المكالمة)"],
   ["generate", "توليد استحقاقات الشهر"],
@@ -38,6 +38,7 @@ export const ACTION_LABELS: [Perm, string][] = [
 
 /** الصفحات اللي ممكن تتقفل عن موظف (لوحة المتابعة ومهامي وحسابي مفتوحين للكل) */
 export const PAGES: { key: string; label: string; paths: string[] }[] = [
+  { key: "committee", label: "قرارات اللجنة (من مرسال الأونلاين)", paths: ["/committee"] },
   { key: "cases", label: "الحالات والقرارات", paths: ["/cases", "/decisions"] },
   { key: "data", label: "استكمال البيانات", paths: ["/data"] },
   { key: "cycle", label: "دورة الصرف", paths: ["/cycle"] },

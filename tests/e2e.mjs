@@ -600,6 +600,74 @@ const kafala = recv5005.find((r) => r.service === "كفالة شهرية"), card
 ok(kafala && kafala.recvMethod !== "SMS" && kafala.recvName !== "طفل الكارت" && kafala.recvPhone !== "01011112222", `الكفالة الجديدة مابتاخدش SMS ومستلم الكارت (${JSON.stringify(kafala)})`);
 ok(card5005?.recvMethod === "SMS" && card5005?.recvName === "طفل الكارت", "الكارت فضل SMS بمستلمه");
 
+// ── قرارات اللجنة من مرسال الأونلاين (سيرفر وهمي — السيرفر لازم يقوم بـ CASES_API_URL=http://127.0.0.1:$CASES_MOCK_PORT و CASES_LINK_SECRET=$CASES_MOCK_SECRET)
+if (process.env.CASES_MOCK_PORT) {
+  const http = await import("node:http");
+  const SECRET = process.env.CASES_MOCK_SECRET;
+  let ver = 1;
+  const V = () => `2026-12-14T10:00:${String(ver++).padStart(2, "0")}.000`;
+  const items = new Map();
+  const put = (it) => items.set(it.decision_id, { case_name: "", committee_type: "اللجنة الفرعية", general_status: "موافقة", decision_text: "قرار تجريبي", deleted: false, ...it, version: V() });
+  put({ decision_id: 9001, case_code: "6001", case_name: "حالة من اللجنة", decision_date: prevDay5, social_lines: [{ service: "كفالة شهرية", action: "grant", amount: 800, qty: null, months: 3, note: "" }] });
+  put({ decision_id: 9002, case_code: "6001", case_name: "حالة من اللجنة", decision_date: prevDay5, general_status: "مستبعدة", social_lines: [{ service: "كفالة شهرية", action: "exclude", amount: null, qty: null, months: null, note: "غلط" }] });
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, "http://x");
+    if (req.headers["x-integration-secret"] !== SECRET) { res.writeHead(401); return res.end(JSON.stringify({ ok: false, error: "secret" })); }
+    const since = u.searchParams.get("updated_since") || "", aid = Number(u.searchParams.get("after_id") || 0);
+    const list = [...items.values()].filter((x) => x.version > since || (x.version === since && x.decision_id > aid)).sort((a, b) => (a.version < b.version ? -1 : a.version > b.version ? 1 : a.decision_id - b.decision_id));
+    const last = list[list.length - 1];
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true, items: list, has_more: false, next: last ? { updated_since: last.version, after_id: last.decision_id } : { updated_since: since || null, after_id: aid } }));
+  }).listen(Number(process.env.CASES_MOCK_PORT));
+  const sync = async () => { await go("/committee"); return submit("اسحب دلوقتي"); };
+  await sync(); // فتح الصفحة نفسه بيسحب لو آخر سحب عدّى عليه ساعة — فالرسالة ممكن تقول 0 جديد
+  await go("/committee");
+  ok(await p.locator("tr", { hasText: "#9002" }).count() === 1, "السحب من مرسال الأونلاين: القرارات الجديدة ظهرت في القايمة");
+  ok(await p.locator("tr", { hasText: "#9001" }).count() === 1 && (await p.locator("main").innerText()).includes("شهر التنفيذ المستحق"), "القايمة فيها القرار وشهر التنفيذ المستحق");
+  await p.locator("tr", { hasText: "#9001" }).getByRole("link", { name: "مراجعة وتأكيد" }).click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
+  ok(await p.locator('form input[name="amount"], form input[name="months"], form select[name="svc"], form input[name="issueDate"]').count() === 0, "خانات اللجنة (الخدمة/القيمة/المدة/التاريخ) مش قابلة للتعديل في شاشة التأكيد");
+  await p.locator('select[name="r0_recvMethod"]').selectOption("البريد");
+  await p.locator('input[name="r0_recvName"]').fill("مستلم لجنة");
+  await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
+  ok(p.url().includes("done="), "التأكيد بيسجّل القرار والحالة الجديدة");
+  await go("/cases/6001");
+  const c6001 = await p.locator("main").textContent(); // القرارات في تاب مستخبي
+  ok(c6001.includes("كفالة شهرية") && c6001.includes("800"), "القرار اتعمل في السيستم بخدمة وقيمة اللجنة");
+  // طلب تصحيح ← معلّق لحد ما يتعدّل في المصدر
+  await go("/committee");
+  await p.locator("tr", { hasText: "#9002" }).getByRole("link").last().click(); await p.waitForURL(/\/committee\/c/);
+  await p.locator('textarea[name="reason"]').fill("السبب مش واضح");
+  ok((await submit("طلب تصحيح للجنة")).includes("طلب التصحيح"), "طلب تصحيح للجنة بسبب");
+  put({ ...items.get(9002), social_lines: [{ service: "كفالة شهرية", action: "exclude", amount: null, qty: null, months: null, note: "عدم الاستحقاق" }] });
+  await sync();
+  await go("/committee?tab=pending");
+  ok(await p.locator("tr", { hasText: "#9002" }).count() === 1, "بعد ما اتعدّل في مرسال واتسحب رجع لانتظار التأكيد");
+  await p.locator("tr", { hasText: "#9002" }).getByRole("link").last().click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
+  await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
+  await go("/cases/6001");
+  ok((await p.locator("main").textContent()).includes("استبعاد كفالة شهرية بقرار لجنة"), "قرار الاستبعاد وقّف الخدمة من شهر التنفيذ المستحق");
+  // تعديل في المصدر بعد التأكيد ← «اتعدّل في المصدر» من غير ما التنفيذ يتغيّر
+  put({ ...items.get(9001), social_lines: [{ service: "كفالة شهرية", action: "grant", amount: 950, qty: null, months: 3, note: "" }] });
+  await sync();
+  await go("/committee?tab=changed");
+  ok(await p.locator("tr", { hasText: "#9001" }).count() === 1, "تعديل قرار متأكد في مرسال بيعلّمه «اتعدّل في المصدر»");
+  await go("/cases/6001");
+  const after = await p.locator("main").textContent();
+  ok(after.includes("800") && !after.includes("950"), "التنفيذ ماتغيّرش لوحده (القيمة لسه 800)");
+  await go("/my");
+  await go("/committee?tab=changed");
+  await p.locator("tr", { hasText: "#9001" }).getByRole("link").last().click(); await p.waitForURL(/\/committee\/c/);
+  ok((await p.locator(".cmp").innerText()).includes("950"), "النسختين جنب بعض");
+  await p.locator('textarea[name="note"]').fill("هتتعدّل من الشهر الجاي");
+  ok((await submit("تم التعامل — اعتماد النسخة الجديدة")).includes("المعتمدة"), "المسؤول بيعتمد النسخة الجديدة بملاحظة");
+  const audit = await (await p.request.get(BASE + "/api/audit/decisions")).json();
+  const a9001 = audit.items.find((x) => x.committee_ref === 9001);
+  ok(a9001 && a9001.confirmed_by && a9001.confirmed_at && a9001.source_version && a9001.pulled_at && a9001.source_changed_at && "correction_requested" in a9001, "واجهة المراجعة /api/audit/decisions فيها كل الحقول");
+  ok(audit.items.find((x) => x.committee_ref === 9002)?.correction_reason === "السبب مش واضح", "طلب التصحيح وسببه في واجهة المراجعة");
+  ok((await (await ctx.browser().newContext()).request.get(BASE + "/api/audit/decisions")).status() === 401, "واجهة المراجعة مقفولة من غير دخول أو توكن");
+  srv.close();
+}
+
 ok(errors.length === 0, `أخطاء المتصفح: ${errors.length ? errors.join(" | ") : "لا يوجد"}`);
 await browser.close();
 console.log(failures ? `\n✖ ${failures} فشل` : "\n✔ كل الاختبارات نجحت");

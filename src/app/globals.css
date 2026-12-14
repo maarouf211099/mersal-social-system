@@ -578,3 +578,17 @@ tr.total-row td { background: var(--bg-3); font-weight: 600; }
 .month-ov { margin-top: 12px; padding: 10px 12px; border: 1px dashed var(--brand-200); border-radius: 10px; background: var(--brand-50); font-size: 13.5px; }
 .month-ov ul { margin: 6px 0 8px; padding-inline-start: 18px; }
 [data-theme="dark"] .month-ov { background: transparent; }
+
+/* قرارات اللجنة (المسحوبة من مرسال الأونلاين) */
+.ckv { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 20px; margin: 0; }
+.ckv > div { min-width: 0; overflow-wrap: anywhere; }
+.ckv dt { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.ckv dd { margin: 0; font-weight: 600; }
+.ckv dd.pre { white-space: pre-wrap; font-weight: 500; }
+.ckv > div:has(dd.pre) { grid-column: 1 / -1; }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.cmp > div { border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-width: 0; }
+.cmp > div:last-child { border-color: #f6d0cc; background: var(--bad-bg); }
+@media (max-width: 720px) { .cmp { grid-template-columns: 1fr; } }
+.text-bad { color: var(--bad); }
+.tabs .count { display: inline-block; margin-inline-start: 6px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--bg-2); font-size: 12px; text-align: center; }
