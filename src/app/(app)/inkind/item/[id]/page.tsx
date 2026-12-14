@@ -95,6 +95,8 @@ export default async function InKindItemPage({ params }: { params: Promise<{ id:
                     <label className="field"><span>التاريخ</span><input type="date" name="date" defaultValue={today} max={today} /></label>
                     {it.source === "donation" && next === "allocated" && <label className="field"><span>المتبرع / الجهة</span><input name="donor" defaultValue={it.donor} /></label>}
                     {it.source === "purchase" && next === "ordered" && <label className="field"><span>رقم طلب الشراء</span><input name="ref" dir="ltr" defaultValue={it.purchaseRef} /></label>}
+                    {next === "received" && <label className="check"><input type="checkbox" name="signed" value="1" /> إيصال استلام موقّع</label>}
+                    {next === "received" && <label className="field"><span>مرجع الإيصال</span><input name="receiptRef" dir="ltr" /></label>}
                     <label className="field"><span>التكلفة (جنيه)</span><input type="number" name="cost" min={0} step="0.01" defaultValue={Number(it.cost) || ""} /></label>
                   </div>
                   <label className="field"><span>التفاصيل</span><textarea name="note" rows={2} placeholder="تفاصيل الإجراء: مين، فين، رقم إذن الحركة…" /></label>

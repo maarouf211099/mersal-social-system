@@ -13,12 +13,13 @@ import { SideLink } from "./client";
 
 type NavItem = { href: string; label: string; icon: (p: React.SVGProps<SVGSVGElement>) => React.JSX.Element; count?: number };
 
-export function Shell({ user, current, counts, children }: { user: AppUser; current: string; counts: { my: number; late: number; renew: number; data?: number; inkindDon?: number; inkindPur?: number; committee?: number }; children: React.ReactNode }) {
+export function Shell({ user, current, counts, children }: { user: AppUser; current: string; counts: { my: number; late: number; renew: number; data?: number; inkindDon?: number; inkindPur?: number; committee?: number; qa?: number }; children: React.ReactNode }) {
   const initial = user.name.trim().charAt(0) || "م";
   const groups: { label?: string; items: NavItem[] }[] = [
     { items: [
       { href: "/", label: "لوحة المتابعة", icon: Icon.home },
       { href: "/my", label: "مهامي", icon: Icon.inbox, count: counts.my },
+      ...(counts.qa ? [{ href: "/my/findings", label: "ملاحظات الجودة بتاعتي", icon: Icon.alert, count: counts.qa }] : []),
     ] },
     { label: "الحالات والصرف", items: [
       { href: "/committee", label: "قرارات اللجنة", icon: Icon.inbox, count: counts.committee },
@@ -40,6 +41,7 @@ export function Shell({ user, current, counts, children }: { user: AppUser; curr
       { href: "/tasks", label: "توزيع المهام", icon: Icon.tasks, count: counts.late },
       { href: "/ops", label: "العمليات", icon: Icon.activity },
       { href: "/reports", label: "التقارير", icon: Icon.chart },
+      { href: "/quality", label: "مراجعة الجودة", icon: Icon.list },
     ] },
     ...(user.role === "admin" || user.role === "supervisor" ? [{ label: "الإدارة", items: [
       { href: "/audit", label: "سجل التدقيق", icon: Icon.list },

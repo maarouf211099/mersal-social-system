@@ -592,3 +592,9 @@ tr.total-row td { background: var(--bg-3); font-weight: 600; }
 @media (max-width: 720px) { .cmp { grid-template-columns: 1fr; } }
 .text-bad { color: var(--bad); }
 .tabs .count { display: inline-block; margin-inline-start: 6px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--bg-2); font-size: 12px; text-align: center; }
+
+/* مراجعة الجودة */
+.qa-ev { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
+.qa-ev b { font-weight: 700; color: var(--text-2); }
+.qa-review td { vertical-align: top; }
+.qa-review select { min-width: 150px; }

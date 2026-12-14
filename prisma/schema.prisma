@@ -511,6 +511,8 @@ model InKindItem {
   toPurchaseAt  DateTime?
   autoPurchase  Boolean       @default(false) // اتنقل للشراء تلقائياً بعد المدة
   cancelReason  String        @default("")
+  signedReceipt Boolean       @default(false) // إيصال استلام موقّع (مراجعة الجودة ع-07)
+  receiptRef    String        @default("") // مرجع الإيصال
   createdAt     DateTime      @default(now())
   createdById   String?
   updatedAt     DateTime      @updatedAt
@@ -675,4 +677,151 @@ model ServiceExclusion {
 
   @@unique([caseCode, serviceId, committeeRef])
   @@index([caseCode, serviceId])
+}
+
+// ───────────── مراجعة الجودة (المراجعة الداخلية) ─────────────
+// مفيش بيانات شخصية هنا: كود الحالة والتواريخ والمبالغ والنتايج بس
+enum QaVerdict {
+  ok // مطابق
+  partial // مطابق جزئيًا
+  fail // غير مطابق
+  na // غير منطبق
+  nv // غير قابل للتحقق
+}
+
+enum QaSeverity {
+  critical // حرجة
+  major // متوسطة
+  minor // بسيطة
+}
+
+enum QaFindingStatus {
+  new // جديدة
+  analysis // قيد التحليل
+  action_required // إجراء تصحيحي مطلوب
+  in_progress // قيد التنفيذ
+  awaiting_rereview // في انتظار إعادة المراجعة
+  closed // مغلقة
+  recurring // متكررة
+}
+
+/// بند في مصفوفة المراجعة — بيتطبق على العمليات اللي اتنفذت جوه فترة سريانه بس (مفيش أثر رجعي)
+model QaItem {
+  id          String     @id @default(cuid())
+  code        String // ك-06 · س ع-01 …
+  service     String // كفالة · كارت · حفاضات · عيني · غذائي وموسمي · الكل · (فاضي = مش مربوط)
+  ref         String     @default("") // رقم البند في الإجراء
+  version     String     @default("1") // إصدار الإجراء
+  question    String
+  role        String     @default("") // الوظيفة المسؤولة
+  evidence    String     @default("") // دليل التحقق
+  level       String // execution | quality | handling
+  check       String // auto | human | both
+  severity    QaSeverity @default(major)
+  validFrom   DateTime   @db.Date
+  validTo     DateTime?  @db.Date
+  sort        Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  updatedById String?
+
+  @@unique([code, validFrom])
+}
+
+/// عينة شهرية — بتتحفظ مرة واحدة وما تتعدلش
+model QaSample {
+  id          String         @id @default(cuid())
+  no          Int            @unique @default(autoincrement())
+  month       String // شهر التنفيذ YYYY-MM
+  params      Json // الحجم والحد الأدنى لكل موظف والنسب والبذرة العشوائية
+  population  Int
+  coverage    Json // العمليات الكلية واللي اتراجعت لكل موظف ولكل خدمة
+  createdAt   DateTime       @default(now())
+  createdById String
+  cases       QaSampleCase[]
+}
+
+/// عملية واحدة في العينة: خدمة قرار في شهر (أو بند عيني اتسلّم) + سبب اختيارها
+model QaSampleCase {
+  id           String     @id @default(cuid())
+  sampleId     String
+  caseCode     String
+  lineId       String?
+  inKindId     String?
+  month        String
+  serviceName  String
+  serviceGroup String
+  staffId      String? // المنفذ الأساسي
+  staffIds     String[] // كل اللي شاركوا في التنفيذ (المراجع منهم مايقدرش يراجعها)
+  executedAt   DateTime
+  reason       String // complaint | high_risk | prior | min_staff | random
+  reasonNote   String     @default("")
+  evaluatedAt  DateTime?
+  approvedAt   DateTime?
+  approvedById String?
+  sample       QaSample   @relation(fields: [sampleId], references: [id])
+  results      QaResult[]
+
+  @@index([sampleId])
+  @@index([caseCode])
+}
+
+/// حكم بند على عملية: المقترح الآلي (بسببه ودليله) والنهائي بتاع المراجع
+model QaResult {
+  id             String       @id @default(cuid())
+  sampleCaseId   String
+  itemId         String
+  itemCode       String
+  itemVersion    String
+  proposed       QaVerdict?
+  proposedReason String       @default("")
+  evidence       Json?
+  verdict        QaVerdict?
+  note           String       @default("")
+  overrideReason String       @default("")
+  decidedById    String?
+  decidedAt      DateTime?
+  sampleCase     QaSampleCase @relation(fields: [sampleCaseId], references: [id], onDelete: Cascade)
+
+  @@unique([sampleCaseId, itemId])
+  @@index([itemCode])
+}
+
+/// ملاحظة (بعد الاعتماد بس) + الإجراء التصحيحي
+model QaFinding {
+  id                String          @id @default(cuid())
+  no                Int             @unique @default(autoincrement())
+  caseCode          String
+  itemCode          String
+  itemRef           String          @default("")
+  description       String
+  severity          QaSeverity
+  staffId           String?
+  lineId            String? // الملف (خدمة القرار)
+  source            String // match | quality | manual
+  sampleId          String?
+  resultId          String?         @unique
+  repeatOfId        String?
+  status            QaFindingStatus @default(new)
+  rootCause         String          @default("")
+  corrective        String          @default("")
+  preventive        String          @default("")
+  ownerId           String?
+  targetDate        DateTime?       @db.Date
+  rereviewResult    String          @default("")
+  effectiveness     String          @default("") // فعّال | غير فعّال | جزئي
+  objection         String          @default("")
+  objectionAt       DateTime?
+  objectionDecision String          @default("") // accepted | rejected
+  objectionNote     String          @default("")
+  objectionById     String?
+  voided            Boolean         @default(false) // اعتراض اتقبل — مابتتحسبش
+  closedAt          DateTime?
+  createdAt         DateTime        @default(now())
+  createdById       String?
+  updatedAt         DateTime        @updatedAt
+
+  @@index([caseCode, itemCode])
+  @@index([staffId])
+  @@index([status])
 }

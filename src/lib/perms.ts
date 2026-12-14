@@ -3,7 +3,7 @@ import type { Role } from "@prisma/client";
 
 export type Perm =
   | "case" | "decision" | "decision.stop" | "decision.override" | "generate" | "confirm" | "send" | "transfer"
-  | "follow" | "refund" | "approve" | "assign" | "return" | "renewal" | "op" | "task" | "close" | "inkind" | "inkind.review" | "admin";
+  | "follow" | "refund" | "approve" | "assign" | "return" | "renewal" | "op" | "task" | "close" | "inkind" | "inkind.review" | "qa" | "admin";
 
 const PERMS: Record<Role, Perm[] | "*"> = {
   admin: "*",
@@ -34,6 +34,7 @@ export const ACTION_LABELS: [Perm, string][] = [
   ["op", "تسجيل عمليات يدوية"],
   ["inkind", "العيني: تسجيل الطلبات ومراحل التبرع والشراء"],
   ["inkind.review", "العيني: مراجعة إرجاع بند اتنفذ شراؤه للتبرعات"],
+  ["qa", "مراجعة الجودة: العينات والتقييم والاعتماد والملاحظات (مراجع)"],
 ];
 
 /** الصفحات اللي ممكن تتقفل عن موظف (لوحة المتابعة ومهامي وحسابي مفتوحين للكل) */
@@ -51,6 +52,7 @@ export const PAGES: { key: string; label: string; paths: string[] }[] = [
   { key: "ops", label: "العمليات", paths: ["/ops"] },
   { key: "reports", label: "التقارير", paths: ["/reports"] },
   { key: "audit", label: "سجل التدقيق", paths: ["/audit"] },
+  { key: "quality", label: "مراجعة الجودة (للمراجعين)", paths: ["/quality"] },
 ];
 
 export type UserPerms = { pages?: string[]; actions?: string[] } | null;
@@ -60,7 +62,7 @@ const roleOf = (s: Subject) => (typeof s === "string" ? s : s.role);
 const permsOf = (s: Subject): UserPerms => (typeof s === "string" ? null : s.perms ?? null);
 
 export const roleActions = (role: Role): Perm[] => { const r = PERMS[role]; return r === "*" ? ACTION_LABELS.map(([p]) => p) : r; };
-export const rolePages = (role: Role): string[] => PAGES.filter((p) => p.key !== "audit" || role === "admin" || role === "supervisor").map((p) => p.key);
+export const rolePages = (role: Role): string[] => PAGES.filter((p) => (p.key !== "audit" || role === "admin" || role === "supervisor") && (p.key !== "quality" || role === "admin")).map((p) => p.key);
 
 /** يقدر يعمل الإجراء؟ (الدور، أو صلاحيات الموظف المخصصة لو المدير حددها) */
 export function can(s: Subject, p: Perm): boolean {

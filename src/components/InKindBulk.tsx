@@ -21,6 +21,8 @@ export function InKindBulk({ nextLabel, stage, source, canPurchase, canRest = fa
         <label className="field"><span>التاريخ</span><input type="date" name="date" defaultValue={today} max={today} /></label>
         {source === "donation" && stage === "allocated" && <label className="field"><span>المتبرع / الجهة</span><input name="donor" placeholder="اسم المتبرع" /></label>}
         {source === "purchase" && stage === "ordered" && <label className="field"><span>رقم طلب الشراء</span><input name="ref" dir="ltr" /></label>}
+        {stage === "received" && <label className="check"><input type="checkbox" name="signed" value="1" /> إيصال استلام موقّع</label>}
+        {stage === "received" && <label className="field"><span>مرجع الإيصال</span><input name="receiptRef" dir="ltr" /></label>}
         <label className="field"><span>التكلفة (لكل بند)</span><input type="number" name="cost" min={0} step="0.01" placeholder="اختياري" style={{ width: 120 }} /></label>
       </>}
       <label className="field grow"><span>{op === "advance" ? "التفاصيل" : op === "to_donation" ? "سبب الرجوع *" : "السبب"}</span><input name="note" required={op === "to_donation"} placeholder={op === "advance" ? "تفاصيل الإجراء (اختياري)" : op === "to_donation" ? "ليه مش هنشتري (مثال: لقينا متبرع)" : "ليه بيتحول للشراء"} /></label>

@@ -668,6 +668,78 @@ if (process.env.CASES_MOCK_PORT) {
   srv.close();
 }
 
+// ── مراجعة الجودة: حالات التحقق اللي في المواصفات (بيانات متجهزة في القاعدة مباشرة)
+if (process.env.DATABASE_URL) {
+  const { PrismaClient } = createRequire(import.meta.url)("@prisma/client");
+  const db = new PrismaClient();
+  const svc = await db.service.findFirst({ where: { name: "كفالة شهرية" } });
+  const now = Date.now(), D = (d) => new Date(now - d * 864e5);
+  const mk = async (code, attempts, extra = {}) => {
+    await db.case.create({ data: { code, name: `جودة ${code}` } });
+    const d = await db.decision.create({ data: { no: `QA-${code}`, caseCode: code, issueDate: D(40) } });
+    const l = await db.decisionLine.create({ data: { decisionId: d.id, caseCode: code, serviceId: svc.id, amount: 500, months: 6, startMonth: addM(month, -1), endMonth: addM(month, 4) } });
+    const e = await db.entitlement.create({ data: { lineId: l.id, decisionId: d.id, caseCode: code, month, baseAmount: 500, amount: 500, sentAt: D(1), ...extra } });
+    for (const a of attempts) await db.contactAttempt.create({ data: { entitlementId: e.id, kind: "confirm", answered: a.answered, result: a.answered ? "تم الرد" : "لا يرد", createdAt: a.at } });
+  };
+  await mk("7001", [{ answered: true, at: new Date(now) }]); // أول مكالمة بعد الإرسال
+  await mk("7002", [{ answered: false, at: D(4) }, { answered: false, at: D(3) }, { answered: false, at: D(2) }]); // لا رد واتصرف من غير تأكيد
+  await mk("7003", []); // من غير تاريخ مكالمة
+  const res = async (code, item) => (await db.qaResult.findFirst({ where: { itemCode: item, sampleCase: { caseCode: code } }, orderBy: { sampleCase: { sample: { no: "desc" } } } }));
+  const newSample = async () => {
+    await go("/quality");
+    await p.locator('select[name="month"]').selectOption(month);
+    await p.locator('input[name="size"]').fill("500");
+    await p.getByRole("button", { name: "اختيار العينة وتقييمها" }).click();
+    await p.waitForURL(/\/quality\/samples\/c/, { timeout: 60000 }); await p.waitForLoadState("networkidle");
+    return p.url();
+  };
+  const s1 = await newSample();
+  ok((await p.locator("main").innerText()).includes("العينة مقفولة"), "العينة اتعملت واتحفظت (مقفولة) ومعاها التغطية");
+  ok((await res("7001", "ك-06"))?.proposed === "fail", "ك-06: أول مكالمة بعد الإرسال ← غير مطابق");
+  ok((await res("7002", "ك-09"))?.proposed === "fail", "ك-09: لا رد واتصرف ← غير مطابق");
+  ok((await res("7003", "ك-06"))?.proposed === "nv", "ك-06: من غير تاريخ مكالمة ← غير قابل للتحقق");
+  const h = await res("7001", "ك-05");
+  ok(h && h.proposed === null, "البنود البشرية بتظهر للمراجع فاضية");
+  // المراجع مايراجعش عملية شارك فيها (المدير نفّذ عمليات الاختبار اللي فاتت)
+  const own = await db.qaSampleCase.findFirst({ where: { sample: { no: (await db.qaSample.findFirst({ orderBy: { no: "desc" } })).no }, staffIds: { has: (await db.user.findFirst({ where: { email: EMAIL } })).id } } });
+  if (own) { await go(`/quality/samples/${own.sampleId}/${own.id}`); ok((await p.locator("main").innerText()).includes("مينفعش تراجعها") && await p.getByRole("button", { name: "حفظ واعتماد" }).count() === 0, "المراجع مايقدرش يراجع عملية هو نفذها"); }
+  const reviewOf = async (code) => { await go(s1.replace(BASE, "")); await p.locator("tr", { hasText: code }).getByRole("link", { name: "مراجعة" }).click(); await p.waitForURL(/\/quality\/samples\/c\w+\/c/); await p.waitForLoadState("networkidle"); };
+  await reviewOf("7002");
+  await p.getByLabel("حكم ك-09").selectOption("ok");
+  ok((await submit("حفظ")).includes("لازم تكتب سبب"), "تغيير الحكم الآلي من غير سبب مرفوض");
+  await reviewOf("7001");
+  ok((await submit("حفظ واعتماد")).includes("اتعتمدت"), "اعتماد الحالة بيعمل الملاحظات");
+  const f7001 = () => db.qaFinding.count({ where: { caseCode: "7001", itemCode: "ك-06" } });
+  ok(await f7001() === 1, "«غير مطابق» اتحول لملاحظة بعد الاعتماد");
+  await go(s1.replace(BASE, ""));
+  await submit(`اعتماد كل المقترح (${await db.qaSampleCase.count({ where: { sample: { id: s1.split("/").pop() }, approvedAt: null } })})`);
+  ok(await f7001() === 1, "اعتماد نفس الحالة مرتين ما سجلش نفس الملاحظة مرتين");
+  ok((await db.qaFinding.findFirst({ where: { caseCode: "7003", itemCode: "ك-06" } }))?.severity === "minor", "«غير قابل للتحقق» ← ملاحظة قصور توثيق بسيطة");
+  await newSample();
+  await submit(`اعتماد كل المقترح (${await db.qaSampleCase.count({ where: { sample: { id: p.url().split("/").pop() }, approvedAt: null } })})`);
+  ok(await f7001() === 1, "ملاحظة مفتوحة على نفس الحالة والبند ← مفيش ملاحظة جديدة في عينة تانية");
+  await go(`/quality/reports?m=${month}`);
+  ok((await p.locator("main").innerText()).includes("غير قابل للتحقق"), "تقرير الالتزام بيعرض «غير قابل للتحقق» لوحده");
+  // الإجراء التصحيحي: الإغلاق محتاج إعادة مراجعة، وتعديل المغلقة محتاج سبب
+  const fd = await db.qaFinding.findFirst({ where: { caseCode: "7001", itemCode: "ك-06" } });
+  await go(`/quality/findings/${fd.id}`);
+  await p.locator('select[name="status"]').selectOption("closed");
+  ok((await submit("حفظ")).includes("إعادة المراجعة"), "مينفعش تتقفل الملاحظة من غير نتيجة إعادة المراجعة");
+  await p.locator('input[name="rereviewResult"]').fill("اتراجعت والمكالمة بقت قبل الإرسال");
+  ok((await submit("حفظ")).includes("اتحفظ"), "الإغلاق بنتيجة إعادة المراجعة");
+  await go(`/quality/findings/${fd.id}`);
+  await p.locator('textarea[name="rootCause"]').fill("ضغط شغل");
+  ok((await submit("حفظ")).includes("محتاج سبب"), "تعديل ملاحظة مغلقة من غير سبب مرفوض");
+  await p.locator('input[name="editReason"]').fill("استكمال التحليل");
+  ok((await submit("حفظ")).includes("اتحفظ"), "تعديل ملاحظة مغلقة بسبب بيتسجل");
+  await newSample();
+  await submit(`اعتماد كل المقترح (${await db.qaSampleCase.count({ where: { sample: { id: p.url().split("/").pop() }, approvedAt: null } })})`);
+  ok((await db.qaFinding.findFirst({ where: { caseCode: "7001", itemCode: "ك-06" }, orderBy: { no: "desc" } }))?.status === "recurring", "ملاحظة مغلقة على نفس الحالة والبند ← الجديدة «متكررة»");
+  const xl = await p.request.get(BASE + `/api/quality/export?kind=report&m=${month}`);
+  ok(xl.status() === 200 && (xl.headers()["content-type"] ?? "").includes("spreadsheet"), "تصدير تحليل الجودة Excel");
+  await db.$disconnect();
+}
+
 ok(errors.length === 0, `أخطاء المتصفح: ${errors.length ? errors.join(" | ") : "لا يوجد"}`);
 await browser.close();
 console.log(failures ? `\n✖ ${failures} فشل` : "\n✔ كل الاختبارات نجحت");

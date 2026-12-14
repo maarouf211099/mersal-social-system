@@ -55,6 +55,7 @@ export async function advanceInKind(_p: State, f: FormData): Promise<State> {
           ...(donor && it.source === "donation" ? { donor } : {}),
           ...(ref && it.source === "purchase" ? { purchaseRef: ref } : {}),
           ...(cost !== undefined ? { cost } : {}),
+          ...(nx.stage === "received" ? { signedReceipt: str(f, "signed") === "1", receiptRef: str(f, "receiptRef") } : {}),
         };
         await tx.inKindItem.update({ where: { id: it.id }, data });
         await event(tx, it, u.id, nx.action, it.source, nx.stage, date, note, { donor: donor || undefined, ref: ref || undefined, cost });
