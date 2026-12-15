@@ -15,6 +15,7 @@ import { ActionForm, Submit } from "@/components/forms";
 import { stopDecisions } from "@/actions/decisions";
 import { Icon } from "@/components/icons";
 import { CasesTabs } from "@/components/CasesTabs";
+import { CopyCode } from "@/components/client";
 
 const PER = 50;
 
@@ -105,7 +106,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
                 const ageV = c.birthDate ? age(c.birthDate) : c.age;
                 const caseCells = (
                   <>
-                    <td rowSpan={span} className="nowrap"><Link className="strong" href={`/cases/${encodeURIComponent(c.code)}`}><span className="num">{c.code}</span><span className="cell-sub" style={{ color: "var(--text)" }}>{c.name}</span></Link>{c.dataConfirmed && <span className="cell-sub"><Badge tone="ok">مؤكدة</Badge></span>}</td>
+                    <td rowSpan={span} className="nowrap"><span className="code-line"><Link className="strong" href={`/cases/${encodeURIComponent(c.code)}`}><span className="num">{c.code}</span></Link><CopyCode code={c.code} /></span><Link href={`/cases/${encodeURIComponent(c.code)}`} className="cell-sub" style={{ color: "var(--text)" }}>{c.name}</Link>{c.dataConfirmed && <span className="cell-sub"><Badge tone="ok">مؤكدة</Badge></span>}</td>
                     <td rowSpan={span} className="info-cell">
                       <div>{[c.nationality, c.religion, c.gender, ageV != null && `${ageV} سنة`].filter(Boolean).join(" · ") || "—"}</div>
                       {(c.governorate || c.area) && <div>{[c.governorate, c.area].filter(Boolean).join(" · ")}</div>}

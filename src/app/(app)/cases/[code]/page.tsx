@@ -16,6 +16,7 @@ import { Attachments } from "@/components/Attachments";
 import { findDuplicates } from "@/lib/duplicates";
 import { recvMissing } from "@/lib/recv";
 import { Tabs } from "@/components/Tabs";
+import { CopyCode } from "@/components/client";
 
 export default async function CaseFilePage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ saved?: string }> }) {
   const u = await requirePageUser();
@@ -46,7 +47,7 @@ export default async function CaseFilePage({ params, searchParams }: { params: P
   const kv = (l: string, v: React.ReactNode) => <div><span>{l}</span>{v || "—"}</div>;
   return (
     <>
-      <PageHead title={c.name} sub={<><span className="num">{c.code}</span> · {c.dataConfirmed ? <Badge tone="ok">بيانات مؤكدة</Badge> : <Badge tone="warn">بيانات غير مؤكدة</Badge>} · {miss.length ? <Badge tone="warn">بيانات استلام ناقصة</Badge> : <Badge tone="ok">بيانات الاستلام مكتملة</Badge>}</>}>
+      <PageHead title={c.name} sub={<><span className="code-line"><span className="num">{c.code}</span><CopyCode code={c.code} /></span> · {c.dataConfirmed ? <Badge tone="ok">بيانات مؤكدة</Badge> : <Badge tone="warn">بيانات غير مؤكدة</Badge>} · {miss.length ? <Badge tone="warn">بيانات استلام ناقصة</Badge> : <Badge tone="ok">بيانات الاستلام مكتملة</Badge>}</>}>
         {can(u, "case") && <Link className="btn secondary" href={`/cases/${encodeURIComponent(code)}/edit`}>تعديل البيانات</Link>}
         {can(u, "op") && <Link className="btn secondary" href={`/ops?code=${encodeURIComponent(code)}#new`}><Icon.plus /> عملية</Link>}
         {can(u, "decision") && <Link className="btn primary" href={`/decisions/new?code=${encodeURIComponent(code)}`}><Icon.plus /> قرار</Link>}

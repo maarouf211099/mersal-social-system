@@ -17,6 +17,7 @@ import { getSettings } from "@/lib/settings";
 import { money } from "@/lib/format";
 import { OpTypePicker } from "@/components/OpTypePicker";
 import { todayISO } from "@/lib/months";
+import { CopyCode } from "@/components/client";
 
 export default async function OpsPage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
@@ -77,7 +78,7 @@ export default async function OpsPage({ searchParams }: { searchParams: SP }) {
             <tr key={o.id}>
               <td className="nowrap">{fmtDate(o.date)}</td>
               <td>{o.type} {o.auto && <Badge plain>تلقائية</Badge>}{o.result && <span className="cell-sub" style={{ color: "var(--text-2)" }}>{o.result}</span>}{o.notes && <span className="cell-sub">{o.notes}</span>}{o.attachment && <span className="cell-sub">{/^https?:\/\//.test(o.attachment) ? <a href={o.attachment} target="_blank" rel="noopener noreferrer" className="num">{o.attachment}</a> : <span className="num">{o.attachment}</span>}</span>}{o.attachments.map((a) => <span key={a.id} className="cell-sub"><a href={`/api/files/${a.id}`} target="_blank" rel="noopener noreferrer">مرفق: {a.name}</a></span>)}{o.returnNote && <span className="cell-sub" style={{ color: "var(--warn)" }}>أُرجعت: {o.returnNote}</span>}</td>
-              <td>{o.caseCode ? <CaseLink code={o.caseCode} name={o.case?.name} /> : o.extCode ? <span className="strong"><span className="num">{o.extCode}</span><span className="cell-sub">{o.caseName} · <Badge tone="warn" plain>كود مش مسجل</Badge></span></span> : null}{o.dept && <span className="cell-sub">{o.dept}</span>}{!o.caseCode && !o.extCode && !o.dept && "—"}{o.cost != null && <span className="cell-sub">التكلفة: {money(o.cost)}</span>}</td>
+              <td>{o.caseCode ? <CaseLink code={o.caseCode} name={o.case?.name} /> : o.extCode ? <span className="strong"><span className="code-line"><span className="num">{o.extCode}</span><CopyCode code={o.extCode} /></span><span className="cell-sub">{o.caseName} · <Badge tone="warn" plain>كود مش مسجل</Badge></span></span> : null}{o.dept && <span className="cell-sub">{o.dept}</span>}{!o.caseCode && !o.extCode && !o.dept && "—"}{o.cost != null && <span className="cell-sub">التكلفة: {money(o.cost)}</span>}</td>
               <td>{names.name(o.userId)}</td>
               <td className="nowrap">{fmtTs(o.createdAt)}</td>
               <td>{o.count > 1 ? `${o.count} × ` : ""}{Number(o.weight)}</td>

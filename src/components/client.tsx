@@ -58,3 +58,24 @@ export function SideLink({ href, children }: { href: string; children: React.Rea
     : under(href) || (href === "/cases" && under("/decisions"));
   return <Link href={href} aria-current={active ? "page" : undefined}>{children}</Link>;
 }
+
+/** زرار نسخ صغير جنب الكود */
+export function CopyCode({ code }: { code: string }) {
+  const [done, setDone] = useState(false);
+  const copy = async (e: React.MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    try { await navigator.clipboard.writeText(code); }
+    catch {
+      const t = document.createElement("textarea"); t.value = code; t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.appendChild(t); t.select(); try { document.execCommand("copy"); } finally { t.remove(); }
+    }
+    setDone(true); setTimeout(() => setDone(false), 1200);
+  };
+  return (
+    <button type="button" className={`copy-code${done ? " done" : ""}`} onClick={copy} title={done ? "اتنسخ" : "نسخ الكود"} aria-label={`نسخ الكود ${code}`}>
+      {done
+        ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 6 9 17l-5-5" /></svg>
+        : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>}
+    </button>
+  );
+}

@@ -601,3 +601,13 @@ tr.total-row td { background: var(--bg-3); font-weight: 600; }
 .qa-review select { min-width: 150px; }
 .qa-ev-list { display: flex; flex-direction: column; gap: 2px; flex-basis: 100%; }
 .qa-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 280px; }
+
+/* الكود + زرار النسخ */
+.code-line { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.case-link { display: inline-block; }
+.copy-code { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; opacity: .55; transition: opacity .15s, background .15s, color .15s; }
+.copy-code svg { width: 14px; height: 14px; }
+.copy-code:hover, .copy-code:focus-visible { opacity: 1; background: var(--brand-50, rgba(0,0,0,.06)); color: var(--brand-700); }
+.copy-code.done { opacity: 1; color: var(--ok, #15803d); }
+tr:hover .copy-code { opacity: .9; }
+@media print { .copy-code { display: none; } }

@@ -12,7 +12,7 @@ import { TaskForm } from "@/components/TaskForm";
 import { Icon } from "@/components/icons";
 import { TaskTable } from "@/components/TaskTable";
 import { syncConfirmTasks } from "@/lib/confirm-tasks";
-import { TASK_OPEN, taskViewOrder, taskViewWhere } from "@/lib/tasks-view";
+import { TASK_OPEN, orderedTaskIds, taskViewWhere } from "@/lib/tasks-view";
 
 
 export default async function TasksPage({ searchParams }: { searchParams: SP }) {
@@ -26,7 +26,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   const where = taskViewWhere(view, q, who, u.id);
   const showForm = one(sp.new) === "1" || can(u, "assign");
   const [rows, total, names, load, ops] = await Promise.all([
-    prisma.task.findMany({ where, orderBy: taskViewOrder(view), take: 500 }),
+    orderedTaskIds(where, view, 500).then(async (ids) => { const m = new Map((await prisma.task.findMany({ where: { id: { in: ids } } })).map((t) => [t.id, t])); return ids.map((id) => m.get(id)!).filter(Boolean); }),
     prisma.task.count({ where }),
     userNames(),
     prisma.task.groupBy({ by: ["assigneeId"], where: { status: TASK_OPEN }, _count: true }),
@@ -64,10 +64,10 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
               <label className="field"><span>إسناد إلى</span><select name="to" defaultValue=""><option value="">اختار موظفاً</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
               <label className="field"><span>عدد المهام (بدل التحديد واحدة واحدة)</span><input type="number" name="count" min={1} max={total || 1} placeholder={`مثال: 100 · من ${total}`} style={{ width: 190 }} /></label>
               <div className="auto"><Submit className="btn primary">إسناد</Submit></div>
-              <span className="muted" style={{ flexBasis: "100%", fontSize: 12.5 }}>لو كتبت عدد: بيتسند أول العدد ده من مهام العرض الحالي ({total}{view !== "done" ? " — الأقدم موعداً الأول" : ""})، حتى لو أكتر من اللي ظاهر في الجدول. ولو سبته فاضي: بيتسند المحدد بس.</span>
+              <span className="muted" style={{ flexBasis: "100%", fontSize: 12.5 }}>لو كتبت عدد: بيتسند أول العدد ده بالترتيب من مهام العرض الحالي ({total}) — يعني الصفوف من #1 لحد الرقم ده في الجدول{view !== "done" ? " (الترتيب: يوم الموعد الأقدم ← الكود تصاعدي)" : ""}، حتى لو أكتر من اللي ظاهر. ولو سبته فاضي: بيتسند المحدد بس.</span>
             </div>
           )}
-          <TaskTable rows={rows} names={names} caseNames={caseNames} selectable={can(u, "assign")} empty="لا توجد مهام في هذا العرض." />
+          <TaskTable rows={rows} names={names} caseNames={caseNames} numbered selectable={can(u, "assign")} empty="لا توجد مهام في هذا العرض." />
         </div>
       </ActionForm>
     </>

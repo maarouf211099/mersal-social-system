@@ -9,7 +9,7 @@ import { logAudit, logOp } from "@/lib/ops";
 import { getSettings } from "@/lib/settings";
 import { can } from "@/lib/perms";
 import { storeUpload } from "@/lib/files";
-import { taskViewOrder, taskViewWhere } from "@/lib/tasks-view";
+import { orderedTaskIds, taskViewWhere } from "@/lib/tasks-view";
 
 export async function createTask(_p: State, f: FormData): Promise<State> {
   return run("task", async (u) => {
@@ -71,9 +71,9 @@ export async function assignTasks(_p: State, f: FormData): Promise<State> {
     const count = countIn ? Math.floor(Number(countIn)) : 0;
     if (countIn && !(count >= 1 && count <= 10000)) fail("اكتب عدد صحيح من 1 لـ10000.");
     if (count) {
-      // أول «العدد» من مهام العرض الحالي (نفس فلتر وترتيب الصفحة) — المفتوحة بس
+      // أول «العدد» من مهام العرض الحالي بنفس ترتيب الجدول (يوم الموعد ← الكود تصاعدي) — المفتوحة بس
       const where = taskViewWhere(str(f, "view") || "open", str(f, "q"), str(f, "who"), u.id);
-      ids = (await prisma.task.findMany({ where: { AND: [where, { status: { in: ["new", "in_progress", "stuck"] } }] }, orderBy: taskViewOrder(str(f, "view")), take: count, select: { id: true } })).map((t) => t.id);
+      ids = await orderedTaskIds({ AND: [where, { status: { in: ["new", "in_progress", "stuck"] } }] }, str(f, "view") || "open", count);
       if (!ids.length) fail("مفيش مهام مفتوحة في العرض ده.");
     }
     if (!ids.length) fail("حدد مهمة واحدة على الأقل أو اكتب العدد.");

@@ -5,11 +5,11 @@ import { fmtTs } from "@/lib/format";
 import { Badge, CaseLink, Table } from "./ui";
 import { SelectAll } from "./client";
 
-export function TaskTable({ rows, names, caseNames, selectable, empty }: { rows: Task[]; names: { name: (id?: string | null) => string }; caseNames: Map<string, string>; selectable?: boolean; empty: string }) {
+export function TaskTable({ rows, names, caseNames, selectable, numbered, empty }: { rows: Task[]; names: { name: (id?: string | null) => string }; caseNames: Map<string, string>; selectable?: boolean; numbered?: boolean; empty: string }) {
   const now = Date.now();
   return (
-    <Table heads={[...(selectable ? [<SelectAll key="a" name="ids" />] : []), "المهمة", "الحالة", "مسندة إلى", "أُنشئت", "الموعد", "الحالة", "نفّذها", "النتيجة"]} empty={empty}>
-      {rows.map((t) => {
+    <Table heads={[...(selectable ? [<SelectAll key="a" name="ids" />] : []), ...(numbered ? ["#"] : []), "المهمة", "الحالة", "مسندة إلى", "أُنشئت", "الموعد", "الحالة", "نفّذها", "النتيجة"]} empty={empty}>
+      {rows.map((t, i) => {
         const late = ["new", "in_progress"].includes(t.status) && t.dueAt.getTime() < now;
         const lateDone = t.completedAt && t.completedAt > t.dueAt;
         const shown = late ? "متأخرة" : TASK_STATUS_LABELS[t.status as keyof typeof TASK_STATUS_LABELS] ?? "ملغاة";
@@ -17,6 +17,7 @@ export function TaskTable({ rows, names, caseNames, selectable, empty }: { rows:
         return (
           <tr key={t.id} className={late ? "late" : ""}>
             {selectable && <td><input type="checkbox" name="ids" value={t.id} aria-label="تحديد" /></td>}
+            {numbered && <td className="num muted">{i + 1}</td>}
             <td><Link className="strong" href={`/tasks/${t.id}`}>{t.title}</Link><span className="cell-sub">{TASK_KIND_LABELS[t.kind]}</span></td>
             <td>{t.caseCode ? <CaseLink code={t.caseCode} name={caseNames.get(t.caseCode)} /> : "—"}</td>
             <td>{t.assigneeId ? names.name(t.assigneeId) : <Badge tone="warn">غير مسندة</Badge>}</td>

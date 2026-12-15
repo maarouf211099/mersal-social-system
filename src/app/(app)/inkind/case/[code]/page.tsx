@@ -12,6 +12,7 @@ import { fmtMonth } from "@/lib/months";
 import { Kpi, PageHead, Table } from "@/components/ui";
 import { D, DaysLeft, InKindTabs, ItemName, SourceBadge, StageBadgeIK, StatusBadge } from "@/components/InKind";
 import { NewRequestForm } from "@/components/InKindList";
+import { CopyCode } from "@/components/client";
 
 /** العيني لحالة واحدة: المخطط / المنفذ / المتبقي + جدول البنود بمصدر التوفير والمرحلة وحالة التنفيذ + السجل */
 export default async function InKindCase({ params }: { params: Promise<{ code: string }> }) {
@@ -32,7 +33,7 @@ export default async function InKindCase({ params }: { params: Promise<{ code: s
   const itemOf = new Map(items.map((i) => [i.id, i]));
   return (
     <>
-      <PageHead title={`العيني · ${name}`} sub={<><span className="num">{code}</span>{c?.phone && <> · <span className="num">{c.phone}</span></>}{!c && " · كود مش مسجل في النظام"}</>}>
+      <PageHead title={`العيني · ${name}`} sub={<><span className="code-line"><span className="num">{code}</span><CopyCode code={code} /></span>{c?.phone && <> · <span className="num">{c.phone}</span></>}{!c && " · كود مش مسجل في النظام"}</>}>
         {c && <Link className="btn secondary" href={`/cases/${encodeURIComponent(code)}`}>ملف الحالة</Link>}
       </PageHead>
       <InKindTabs current="master" />

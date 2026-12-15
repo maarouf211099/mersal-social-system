@@ -10,6 +10,7 @@ import { AutoSubmitSelect } from "@/components/client";
 import { Badge, Kpi, PageHead, Seg, Table } from "@/components/ui";
 import { D, DaysLeft, DecisionCell, InKindTabs, ItemCase, ItemName, SourceBadge, StageBadgeIK, StatusBadge } from "@/components/InKind";
 import { Icon } from "@/components/icons";
+import { CopyCode } from "@/components/client";
 
 const PER = 100;
 
@@ -113,7 +114,7 @@ function CasesView({ all, page, keep }: { all: Lite[]; page: number; keep: Recor
       <Table wide heads={["الحالة", "قرارات", "طلبات بدون قرار", "المطلوب", "المتوفر", "المسلّم", "المتبقي", "في التبرعات", "في الشراء", "التكلفة", "الموقف"]} empty="مفيش حالات بالفلاتر دي.">
         {rows.map((c) => (
           <tr key={c.code}>
-            <td className="nowrap"><Link href={`/inkind/case/${encodeURIComponent(c.code)}`} className="strong"><span className="num">{c.code}</span><span className="cell-sub">{c.name}</span></Link></td>
+            <td className="nowrap"><span className="code-line"><Link href={`/inkind/case/${encodeURIComponent(c.code)}`} className="strong"><span className="num">{c.code}</span></Link><CopyCode code={c.code} /></span><Link href={`/inkind/case/${encodeURIComponent(c.code)}`} className="cell-sub">{c.name}</Link></td>
             <td>{c.decs || "—"}</td>
             <td>{c.manual || "—"}</td>
             <td className="num">{c.t.qty}</td>

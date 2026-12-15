@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { STAGES, type Stage } from "@/lib/stage";
+import { CopyCode } from "./client";
 
 export function Badge({ tone = "", children, plain }: { tone?: string; children: React.ReactNode; plain?: boolean }) {
   return <span className={`badge ${tone}${plain ? " plain" : ""}`}>{children}</span>;
@@ -34,9 +35,10 @@ export function Table({ heads, children, empty, flat, wide }: { heads: React.Rea
 export function Seg({ items, current }: { items: { href: string; label: string; key: string }[]; current: string }) {
   return <div className="seg">{items.map((i) => <Link key={i.key} href={i.href} aria-current={i.key === current ? "page" : undefined}>{i.label}</Link>)}</div>;
 }
-export const CaseLink = ({ code, name }: { code: string; name?: string }) => (
-  <Link href={`/cases/${encodeURIComponent(code)}`} className="strong"><span className="num">{code}</span>{name && <span className="cell-sub">{name}</span>}</Link>
-);
+export const CaseLink = ({ code, name }: { code: string; name?: string }) => {
+  const href = `/cases/${encodeURIComponent(code)}`;
+  return <span className="case-link"><span className="code-line"><Link href={href} className="strong"><span className="num">{code}</span></Link><CopyCode code={code} /></span>{name && <Link href={href} className="cell-sub">{name}</Link>}</span>;
+};
 export function Trend({ months, values, fmt }: { months: { m: string; label: string }[]; values: number[]; fmt?: (n: number) => string }) {
   const max = Math.max(1, ...values);
   return (

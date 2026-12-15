@@ -3,6 +3,7 @@ import { Badge, Seg } from "./ui";
 import { fmtDate } from "@/lib/format";
 import { fmtMonth } from "@/lib/months";
 import { SOURCE_LABELS, STATUS_LABELS, stageLabel, type InKindSrc, type InKindStat } from "@/lib/inkind-const";
+import { CopyCode } from "./client";
 
 export function InKindTabs({ current }: { current: string }) {
   return (
@@ -22,8 +23,8 @@ type It = { id: string; no: number; caseCode: string; caseName: string; noDecisi
 /** الكود والاسم: الكود المش مسجل بيظهر من غير لينك لملف الحالة */
 export function ItemCase({ it, known = true }: { it: { caseCode: string; caseName: string }; known?: boolean }) {
   return known
-    ? <Link href={`/inkind/case/${encodeURIComponent(it.caseCode)}`} className="strong"><span className="num">{it.caseCode}</span><span className="cell-sub">{it.caseName}</span></Link>
-    : <span className="strong"><span className="num">{it.caseCode}</span><span className="cell-sub">{it.caseName} · <Badge tone="warn" plain>كود مش مسجل</Badge></span></span>;
+    ? <span className="case-link"><span className="code-line"><Link href={`/inkind/case/${encodeURIComponent(it.caseCode)}`} className="strong"><span className="num">{it.caseCode}</span></Link><CopyCode code={it.caseCode} /></span><Link href={`/inkind/case/${encodeURIComponent(it.caseCode)}`} className="cell-sub">{it.caseName}</Link></span>
+    : <span className="strong"><span className="code-line"><span className="num">{it.caseCode}</span><CopyCode code={it.caseCode} /></span><span className="cell-sub">{it.caseName} · <Badge tone="warn" plain>كود مش مسجل</Badge></span></span>;
 }
 
 export function ItemName({ it }: { it: It }) {
