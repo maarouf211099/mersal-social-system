@@ -52,8 +52,9 @@ export default async function EntitlementPage({ params, searchParams }: { params
   const amountFrom = (e.override as { amountFrom?: number } | null)?.amountFrom;
   const hasOv = !!e.override;
   // الشهر يتعدل لحد ما يتحوّل أو يتسلم أو يتوقف — والمبلغ قبل الإرسال بس
-  const editable = !e.stoppedAt && !e.legacySent && !e.transfer && !["recv", "deliv", "stop", "refund"].includes(e.stage);
-  const amountEditable = editable && !e.sentAt && can(u, "generate");
+  // بيانات الشهر بتتعدل في أي مرحلة؛ المبلغ قبل الإرسال بس
+  const editable = true;
+  const amountEditable = !e.sentAt && !e.legacySent && can(u, "generate");
   const baseOf = (k: string) => k === "phone" || k === "phone2" ? String((c as Record<string, unknown>)[k] ?? "") : String((e.line as Record<string, unknown>)[k] ?? "");
   const labelOf = (k: string) => CASE_FIELDS.find((x) => x[0] === k)?.[1] ?? k;
   const policyOpts = Object.entries(POLICY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>);

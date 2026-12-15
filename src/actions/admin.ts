@@ -12,6 +12,8 @@ import { revalidatePath } from "next/cache";
 import { getSettings } from "@/lib/settings";
 import { importV1 } from "@/lib/import-v1";
 import { importDecisionsSheet } from "@/lib/import-decisions";
+import { readXlsx } from "@/lib/xlsx-read";
+import { applyRecvFix } from "@/lib/recv-fix";
 
 const ROLES: Role[] = ["admin", "supervisor", "finance", "staff", "viewer"];
 function tempPassword() {
@@ -124,6 +126,38 @@ export async function importData(_p: State, f: FormData): Promise<State> {
     if (e instanceof ActionError) return { error: e.message };
     console.error(e);
     return { error: `فشل الاستيراد ولم يُحفظ شيء: ${(e as Error).message}` };
+  }
+}
+
+/** تصحيح بيانات الاستلام من شيت Excel (كود + خدمة ← بيانات الاستلام) — «مراجعة» الأول وبعدين «تطبيق» */
+export async function importRecvFix(_p: State, f: FormData): Promise<State> {
+  try {
+    const u = await requireAction("admin");
+    const file = f.get("file");
+    if (!(file instanceof File) || !file.size) return { error: "اختار ملف Excel (.xlsx)." };
+    if (!/\.xlsx$/i.test(file.name)) return { error: "الملف لازم يكون Excel بامتداد .xlsx (لو .xls أو .csv احفظيه تاني كـ.xlsx)." };
+    const apply = str(f, "mode") === "apply";
+    const sheet = readXlsx(Buffer.from(await file.arrayBuffer()));
+    const r = await applyRecvFix(sheet, u.id, apply);
+    if (apply) revalidatePath("/", "layout");
+    const parts = [
+      `${r.rows} صف في الشيت`,
+      `${r.matchedRows} صف اتطابق مع خدمة`,
+      apply ? `${r.changedLines} خدمة اتعدلت بياناتها (${r.fields} خانة في ${r.cases} حالة)` : `${r.changedLines} خدمة هتتعدل (${r.fields} خانة في ${r.cases} حالة)`,
+      r.lines - r.changedLines ? `${r.lines - r.changedLines} خدمة بياناتها مظبوطة أصلًا` : "",
+      r.skipped ? `${r.skipped} صف من غير كود/خدمة أو من غير بيانات اتخطى` : "",
+      r.masked ? `${r.masked} شهر عليه «تعديل للشهر ده بس» هيفضل بتعديله` : "",
+    ].filter(Boolean);
+    const warn = [
+      r.notFound.length ? `مالقيناش الخدمة دي للكود (${r.notFound.length}): ${r.notFound.slice(0, 15).join("، ")}${r.notFound.length > 15 ? "…" : ""}` : "",
+      r.badMethod.length ? `طريقة استلام مش معروفة (${r.badMethod.length}): ${r.badMethod.slice(0, 10).join("، ")}${r.badMethod.length > 10 ? "…" : ""}` : "",
+    ].filter(Boolean);
+    const msg = `${apply ? "اتطبّق التصحيح" : "مراجعة (لسه ماتحفظش حاجة)"}: ${parts.join(" · ")}.${warn.length ? ` ${warn.join(" — ")}` : ""}${!apply && r.changedLines ? " دوسي «تطبيق التصحيح» عشان يتحفظ." : ""}`;
+    return { ok: msg };
+  } catch (e) {
+    if (e instanceof ActionError) return { error: e.message };
+    console.error(e);
+    return { error: `ماتطبّقش التصحيح: ${(e as Error).message}` };
   }
 }
 

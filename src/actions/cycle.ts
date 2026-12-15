@@ -501,10 +501,7 @@ export async function skipEnts(_p: State, f: FormData): Promise<State> {
 }
 
 // ───────── تعديل للشهر ده بس (دورة الصرف منفصلة عن الحالة والقرار) ─────────
-/** الشهر يتعدل لحد ما يتحوّل أو يتسلم أو يتوقف (المبلغ قبل الإرسال بس) */
-function monthEditable(e: { stoppedAt: Date | null; legacySent: boolean; transfer: unknown; stage: string }) {
-  return !e.stoppedAt && !e.legacySent && !e.transfer && !["recv", "deliv", "stop", "refund"].includes(e.stage);
-}
+/** بيانات الشهر بتتعدل في أي مرحلة (بطلب الإدارة — تصحيح يدوي بعد الإرسال كمان)؛ المبلغ قبل الإرسال بس */
 
 /** بيانات الاستلام / الهاتف / المبلغ لاستحقاق شهر واحد — الحالة والقرار والشهور التانية مابتتلمسش */
 export async function editMonth(_p: State, f: FormData): Promise<State> {
@@ -513,7 +510,6 @@ export async function editMonth(_p: State, f: FormData): Promise<State> {
     const id = str(f, "entId"), note = str(f, "note");
     const e = await loadEnt(id, st.followDays);
     if (!e) fail("الاستحقاق غير موجود.");
-    if (!monthEditable(e!)) fail("الشهر ده اتحوّل أو اتسلم أو اتوقف — مينفعش يتعدل.");
     const c0 = await prisma.case.findUniqueOrThrow({ where: { code: e!.caseCode } });
     const base = { ...pickRecv(e!.line), phone: c0.phone, phone2: c0.phone2 };
     const recvPatch = readRecvFields(f);
@@ -526,7 +522,7 @@ export async function editMonth(_p: State, f: FormData): Promise<State> {
       const a = num(f, "amount");
       if (!(a >= 0)) fail("اكتب مبلغ صحيح (0 أو أكتر).");
       if (a !== Number(e!.baseAmount)) {
-        if (e!.sentAt) fail("المبلغ اتبعت في الدفعة خلاص — مبلغ الشهر بيتعدل قبل الإرسال بس.");
+        if (e!.sentAt || e!.legacySent) fail("المبلغ اتبعت في الدفعة خلاص — مبلغ الشهر بيتعدل قبل الإرسال بس.");
         if (!can(u, "generate")) fail("تعديل مبلغ الشهر محتاج صلاحية «توليد استحقاقات الشهر».");
         amount = a;
       }
@@ -555,13 +551,10 @@ export async function editMonth(_p: State, f: FormData): Promise<State> {
 export async function resetMonth(_p: State, f: FormData): Promise<State> {
   return run("confirm", async (u) => {
     const id = str(f, "entId");
-    const e = await prisma.entitlement.findUniqueOrThrow({ where: { id }, include: { line: { include: { service: { select: { name: true } } } }, transfer: { select: { id: true } } } });
-    if (e.legacySent || e.stoppedAt || e.followResult === "received") fail("الشهر ده اتسلم أو اتوقف — مينفعش يتعدل.");
-    // زي «تعديل للشهر ده بس»: بعد التحويل البيانات مابتتغيرش
-    if (e.transfer) fail("الشهر ده اتحوّل — مينفعش يتعدل.");
+    const e = await prisma.entitlement.findUniqueOrThrow({ where: { id }, include: { line: { include: { service: { select: { name: true } } } } } });
     if (!e.override) fail("مفيش تعديل على الشهر ده.");
-    // بعد الإرسال: البيانات بس بترجع، والمبلغ بيفضل زي ما اتبعت
-    const amountFrom = e.sentAt ? undefined : (e.override as { amountFrom?: number }).amountFrom;
+    // بيانات الشهر بترجع في أي مرحلة؛ بعد الإرسال المبلغ بيفضل زي ما اتبعت
+    const amountFrom = e.sentAt || e.legacySent ? undefined : (e.override as { amountFrom?: number }).amountFrom;
     const keep = e.sentAt && (e.override as { amountFrom?: number }).amountFrom !== undefined ? { amountFrom: (e.override as { amountFrom?: number }).amountFrom } : null;
     if (amountFrom !== undefined && !can(u, "generate")) fail("رجوع مبلغ الشهر محتاج صلاحية «توليد استحقاقات الشهر».");
     const lineAmount = Number(e.line.amount);

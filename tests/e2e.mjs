@@ -287,6 +287,19 @@ ok(["الكود", "الاسم", "رقم الهاتف", "اسم المستلم", 
 const xl = await p.request.get(BASE + `/api/export/cycle?m=${month}&kind=financial&format=xlsx`);
 const xb = await xl.body();
 ok(xl.status() === 200 && xb[0] === 0x50 && xb[1] === 0x4b && (xl.headers()["content-type"] || "").includes("spreadsheetml"), "تصدير Excel للدفعة");
+// تصحيح بيانات الاستلام من شيت: تصدير دورة الصرف نفسه يترفع زي ما هو ← مفيش أي تعديل
+{
+  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+  const fx = path.join(os.tmpdir(), `cycle-fix-${Date.now()}.xlsx`); fs.writeFileSync(fx, xb);
+  await go("/admin/import");
+  const card = p.locator("#recv-fix");
+  await card.locator("input[type=file]").setInputFiles(fx);
+  await card.getByRole("button", { name: "مراجعة بس" }).click();
+  const t = await p.waitForSelector(".toaster .alert, .alert.bad", { timeout: 60000 }).then((x) => x.innerText()).catch(() => "");
+  ok(/مراجعة \(لسه ماتحفظش حاجة\)/.test(t) && /0 خدمة هتتعدل/.test(t) && /اتطابق مع خدمة/.test(t), `تصحيح بيانات الاستلام: تصدير دورة الصرف يترفع زي ما هو من غير تعديل (${t.slice(0, 120)})`);
+  fs.unlinkSync(fx);
+  await go(`/cycle?m=${month}`);
+}
 const bHref = await p.locator("a", { hasText: "Excel الدفعة" }).first().getAttribute("href").catch(() => null);
 ok(!!bHref && (await p.request.get(BASE + bHref)).status() === 200, "تنزيل شيت دفعة مرسلة");
 await go("/decisions/new");
