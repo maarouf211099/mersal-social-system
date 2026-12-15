@@ -555,8 +555,10 @@ export async function editMonth(_p: State, f: FormData): Promise<State> {
 export async function resetMonth(_p: State, f: FormData): Promise<State> {
   return run("confirm", async (u) => {
     const id = str(f, "entId");
-    const e = await prisma.entitlement.findUniqueOrThrow({ where: { id }, include: { line: { include: { service: { select: { name: true } } } } } });
+    const e = await prisma.entitlement.findUniqueOrThrow({ where: { id }, include: { line: { include: { service: { select: { name: true } } } }, transfer: { select: { id: true } } } });
     if (e.legacySent || e.stoppedAt || e.followResult === "received") fail("الشهر ده اتسلم أو اتوقف — مينفعش يتعدل.");
+    // زي «تعديل للشهر ده بس»: بعد التحويل البيانات مابتتغيرش
+    if (e.transfer) fail("الشهر ده اتحوّل — مينفعش يتعدل.");
     if (!e.override) fail("مفيش تعديل على الشهر ده.");
     // بعد الإرسال: البيانات بس بترجع، والمبلغ بيفضل زي ما اتبعت
     const amountFrom = e.sentAt ? undefined : (e.override as { amountFrom?: number }).amountFrom;

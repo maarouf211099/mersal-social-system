@@ -35,7 +35,8 @@ export async function correctLine(_p: State, f: FormData): Promise<State> {
         if (e.month > endMonth) {
           await tx.entitlement.update({ where: { id: e.id }, data: { stoppedAt: new Date(), stoppedReason: `تصحيح مدة القرار: ${reason}` } });
           await tx.task.updateMany({ where: { entitlementId: e.id, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "cancelled", result: "أُلغيت: تصحيح مدة القرار" } });
-        } else if (old.amount !== amount) {
+        } else if (old.amount !== amount && (e.override as { amountFrom?: number } | null)?.amountFrom === undefined) {
+          // الشهر اللي مبلغه اتعدّل «للشهر ده بس» بيفضل بمبلغه (رجوعه بعد كده بياخد مبلغ القرار الجديد)
           await tx.entitlement.update({ where: { id: e.id }, data: { baseAmount: amount, amount: amount + Number(e.carriedAmount) } });
         }
       }
