@@ -116,6 +116,9 @@ export async function updateFinding(_p: State, f: FormData): Promise<State> {
     const reviewer = can(u, "qa");
     const owner = cur!.ownerId === u.id;
     if (!reviewer && !owner) fail("التعديل للمراجع أو مسؤول الإجراء بس.");
+    // المراجع مايقفلش/يخفّفش ملاحظة على شغله هو — صلاحياته عليها زي مسؤول الإجراء بس (المدير مستثنى)
+    if (reviewer && cur!.staffId === u.id && u.role !== "admin" && !owner) fail("الملاحظة دي على شغلك أنت — مراجع تاني أو المدير يعدّل فيها.");
+    const asReviewer = reviewer && !(cur!.staffId === u.id && u.role !== "admin");
     const want: Record<string, unknown> = {};
     const status = str(f, "status") as QaFindingStatus;
     if (status && FINDING_STATUSES.includes(status)) want.status = status;
@@ -123,7 +126,7 @@ export async function updateFinding(_p: State, f: FormData): Promise<State> {
     if (f.has("ownerId")) want.ownerId = str(f, "ownerId") || null;
     if (f.has("targetDate")) { const d = str(f, "targetDate"); want.targetDate = d ? dateOf(d) ?? fail("الموعد المستهدف مش مظبوط.") : null; }
     if (f.has("severity") && (SEVERITIES as string[]).includes(str(f, "severity"))) want.severity = str(f, "severity") as QaSeverity;
-    if (!reviewer) {
+    if (!asReviewer) {
       for (const k of ["rereviewResult", "effectiveness", "description", "ownerId", "severity", "targetDate"]) delete want[k];
       if (want.status && !["analysis", "action_required", "in_progress", "awaiting_rereview"].includes(want.status as string)) fail("الإغلاق وإعادة المراجعة للمراجع بس.");
     }
@@ -171,11 +174,14 @@ export async function decideObjection(_p: State, f: FormData): Promise<State> {
     const d = str(f, "decision"), note = str(f, "objectionNote");
     if (d !== "accepted" && d !== "rejected") fail("اختار القرار.");
     if (!note) fail("اكتب سبب القرار.");
+    if (cur!.objectionDecision) fail("الاعتراض اتقرر فيه خلاص.");
     await prisma.$transaction(async (tx) => {
-      await tx.qaFinding.update({ where: { id: cur!.id }, data: {
+      // updateMany بشرط إن مفيش قرار — عشان ضغطتين أو مراجعين في نفس اللحظة مايقلبوش القرار
+      const done = await tx.qaFinding.updateMany({ where: { id: cur!.id, objectionDecision: "" }, data: {
         objectionDecision: d, objectionNote: note, objectionById: u.id,
         ...(d === "accepted" ? { voided: true, status: "closed", closedAt: new Date(), rereviewResult: `اعتراض مقبول: ${note}` } : {}),
       } });
+      if (done.count !== 1) fail("الاعتراض اتقرر فيه خلاص.");
       await logAudit(tx, u.id, "qa_objection_decision", `ملاحظة #${cur!.no}`, { no: cur!.no, decision: d, note });
     });
     return d === "accepted" ? "الاعتراض اتقبل والملاحظة اتلغت من الحساب." : "الاعتراض اترفض.";
