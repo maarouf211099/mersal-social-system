@@ -492,7 +492,9 @@ await p.getByRole("button", { name: "تعديل بيانات الحالة / ال
 await p.locator(".case-edit").getByLabel("المنطقة").fill("منطقة من فورم القرار");
 await p.locator('.case-edit input[name="nr_recvName"]').fill("مستلم من فورم القرار");
 await p.locator('input[name="confirmCall"][value="0"]').check();
-await p.getByLabel("تاريخ القرار").fill(prevDay5);
+// العيني بيتحوّل للشراء لوحده بعد 40 يوم من تاريخ القرار — التاريخ هنا لازم يكون أحدث من كده
+const ikDate = (() => { const t = new Date(); const d5 = new Date(`${prevDay5}T12:00:00`); if ((t - d5) / 86400000 < 35) return prevDay5; const x = new Date(t.getTime() - 30 * 86400000); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; })();
+await p.getByLabel("تاريخ القرار").fill(ikDate);
 await p.locator('select[name="svc"]').selectOption(await svcVal("أثاث"));
 await p.locator('input[name="amount"]').fill("0"); await p.locator('input[name="months"]').fill("1");
 await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5001\?saved/); await p.waitForLoadState("networkidle");
