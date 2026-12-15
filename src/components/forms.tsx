@@ -37,7 +37,18 @@ export function ActionForm({ action, children, className = "stack", resetOnOk, i
   const okMsg = useRef("");
   const [state, dispatch, pending] = useActionState(async (prev: State, fd: FormData) => {
     answered.current = 0;
-    const r = await action(prev, fd);
+    let r: State;
+    try { r = await action(prev, fd); }
+    catch (e) {
+      // التحويل (redirect) بتاع Next بيعدّي زي ما هو
+      const d = String((e as { digest?: string })?.digest ?? "") + String((e as Error)?.message ?? "");
+      if (/NEXT_REDIRECT|NEXT_NOT_FOUND|NEXT_HTTP_ERROR/.test(d)) throw e;
+      // كان بيطلّع «Application error» وبيمسح الصفحة — دلوقتي رسالة واضحة إن الحفظ ماتمّش، واللي اتكتب بيفضل
+      const skew = /Server Action|older or newer deployment|unexpected response|ChunkLoad|Loading chunk/i.test(d);
+      return { error: skew
+        ? "ماتحفظش ❌ — النظام اتحدّث والصفحة دي مفتوحة من قبل التحديث. انسخي اللي كتبتيه لو طويل، واعملي تحديث للصفحة (F5) وسجّلي تاني."
+        : "ماتحفظش ❌ — حصلت مشكلة في الاتصال بالسيرفر. اتأكدي من النت وجرّبي تاني، ولو اتكررت اعملي تحديث للصفحة." };
+    }
     answered.current = Date.now();
     okMsg.current = r?.ok && !r.tempPassword ? r.ok : "";
     if (okMsg.current) window.dispatchEvent(new CustomEvent("app-toast", { detail: okMsg.current }));
@@ -61,7 +72,7 @@ export function ActionForm({ action, children, className = "stack", resetOnOk, i
     if (state?.ok && resetOnOk) ref.current?.reset();
   }, [state, resetOnOk]);
   return (
-    <form ref={ref} id={id} className={className} aria-busy={pending}
+    <form ref={ref} id={id} className={className} aria-busy={pending} data-guard=""
       onSubmit={(e) => {
         e.preventDefault();
         const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter as HTMLElement | null);

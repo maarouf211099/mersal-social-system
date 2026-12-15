@@ -72,6 +72,15 @@ cpSync(appRoot, rel, { recursive: true });
 if (appRoot !== standalone && existsSync(path.join(standalone, "node_modules")) && !existsSync(path.join(rel, "node_modules"))) {
   cpSync(path.join(standalone, "node_modules"), path.join(rel, "node_modules"), { recursive: true });
 }
+// ملفات الواجهة بتاع النسخة اللي قبلها كمان — التاب اللي مفتوح من قبل النشر يفضل يلاقي ملفاته لحد ما يتحدّث
+// (من غيرها التنقل فيه بيطلّع «Application error»). الجديدة بتتنسخ بعدها فبتكسب لو نفس الاسم.
+const prevId = existsSync(path.join(deployDir, "current-release.txt")) ? readFileSync(path.join(deployDir, "current-release.txt"), "utf8").trim() : "";
+const prevStatic = prevId ? path.join(releases, prevId, ".next", "static") : "";
+if (prevStatic && existsSync(prevStatic)) { try {
+  // بتاريخها الأصلي، واللي عدّى عليه 3 أيام مابيتنسخش (عشان الملفات ماتتراكمش مع كل نشر)
+  const fresh = (src) => { const st = statSync(src); return st.isDirectory() || Date.now() - st.mtimeMs < 3 * 864e5; };
+  cpSync(prevStatic, path.join(rel, ".next", "static"), { recursive: true, preserveTimestamps: true, filter: fresh });
+} catch (e) { console.warn("⚠ مانسختش ملفات الواجهة القديمة:", e.message); } }
 cpSync(path.join(root, ".next", "static"), path.join(rel, ".next", "static"), { recursive: true });
 if (existsSync(path.join(root, "public"))) cpSync(path.join(root, "public"), path.join(rel, "public"), { recursive: true });
 rmSync(path.join(rel, ".env"), { force: true }); // الإعدادات بتيجي من pm2 بس

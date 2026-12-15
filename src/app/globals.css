@@ -611,3 +611,8 @@ tr.total-row td { background: var(--bg-3); font-weight: 600; }
 .copy-code.done { opacity: 1; color: var(--ok, #15803d); }
 tr:hover .copy-code { opacity: .9; }
 @media print { .copy-code { display: none; } }
+
+/* تحذير «الصفحة مفتوحة من قبل التحديث» (VersionGuard) */
+.version-stale { position: fixed; top: 0; inset-inline: 0; z-index: 9999; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; padding: 10px 16px; background: var(--bad, #c0352b); color: #fff; font-weight: 600; font-size: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+.version-stale .btn { background: #fff; color: var(--bad, #c0352b); border: 0; }
+@media print { .version-stale { display: none; } }
