@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { can } from "@/lib/perms";
 import { userNames } from "@/lib/users";
 import { RENEWAL_LABELS } from "@/lib/constants";
-import { addMonths, fmtMonth, toIdx } from "@/lib/months";
+import { addMonths, fmtMonth, isMonth, toIdx } from "@/lib/months";
 import { fmtTs, money } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { endingBulk, markNotRenewed, sendCodesForRenewal, sendForRenewal, stopDecisions } from "@/actions/decisions";
@@ -23,7 +23,13 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
   const [{ ids, endOf, renewLead, cm }, names] = await Promise.all([renewalLists(m), userNames()]);
   const st = { renewLead };
   const lists = ids;
-  const all = ids[view as RenewalView] ?? ids.soon;
+  // «تنتهي خلال»: ممكن يتفلتر على شهر انتهاء واحد جوه الفترة (end)
+  const endSel = view === "soon" && isMonth(one(sp.end)) ? one(sp.end) : "";
+  const soonMonths = Array.from({ length: renewLead + 1 }, (_, i) => addMonths(m, i)).filter((x) => x >= cm);
+  const soonCount = (x: string) => ids.soon.filter((id) => endOf.get(id) === x).length;
+  const all0 = ids[view as RenewalView] ?? ids.soon;
+  const all = endSel ? all0.filter((id) => endOf.get(id) === endSel) : all0;
+  const range = `${fmtMonth(soonMonths[0] ?? m)} لـ${fmtMonth(addMonths(m, renewLead))}`;
   const pages = Math.max(1, Math.ceil(all.length / PER));
   const page = Math.min(pages, Math.max(1, Number(one(sp.page)) || 1));
   const viewIds = all.slice((page - 1) * PER, page * PER);
@@ -32,7 +38,7 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
     .map((d) => ({ ...d, end: endOf.get(d.id) ?? d.lines.reduce((a, l) => (l.endMonth > a ? l.endMonth : a), "") })).sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   const hint = {
     ending: `قرارات مستمرة آخر شهر فيها ${fmtMonth(m)}. راجعها قبل قفل الشهر: أرسلها للتجديد، أو أغلقها «تمت»، أو أوقفها بسبب. أي حالة غير «مستمرة» بتطلع من الصرف واستكمال البيانات (اللي ما اتبعتش بيتوقف).`,
-    soon: `قرارات مستمرة آخر شهر فيها خلال ${st.renewLead} شهر من ${fmtMonth(m)} ولسه ما اتبعتتش للتجديد. أول ما تتبعت بتنتقل لـ«أُرسلت للتجديد».`,
+    soon: `قرارات مستمرة آخر شهر فيها من ${range}${endSel ? ` — معروض اللي بينتهي في ${fmtMonth(endSel)} بس` : ""}، ولسه ما اتبعتتش للتجديد. أول ما تتبعت بتنتقل لـ«أُرسلت للتجديد».`,
     sent: "قرارات أُرسلت للتجديد ولم يُسجل لها قرار جديد بعد.",
     ended: `قرارات حالتها «مستمر» وانتهت كل خدماتها قبل ${fmtMonth(cm)}. لا يُنشأ لها أي استحقاق، وتحتاج إغلاقاً رسمياً.`,
     noreply: "قرارات مستمرة آخر شهرين متابعة فيهم انتهوا بـ«لم يتم الرد» (3 محاولات كل شهر). راجعها وأوقفها أو حوّلها لإعادة البحث.",
@@ -43,13 +49,20 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
       <div className="toolbar">
         <Seg current={view} items={[
           { key: "ending", label: `تنتهي في ${fmtMonth(m)} (${lists.ending.length})`, href: `/renewal${qs({ m, view: "ending" })}` },
-          { key: "soon", label: `تنتهي خلال ${st.renewLead} شهر (${lists.soon.length})`, href: `/renewal${qs({ m, view: "soon" })}` },
+          { key: "soon", label: `تنتهي من ${range} (${lists.soon.length})`, href: `/renewal${qs({ m, view: "soon" })}` },
           { key: "sent", label: `أُرسلت للتجديد (${lists.sent.length})`, href: `/renewal${qs({ m, view: "sent" })}` },
           { key: "ended", label: `انتهت وتنتظر الإغلاق (${lists.ended.length})`, href: `/renewal${qs({ m, view: "ended" })}` },
           { key: "noreply", label: `عدم رد لشهرين متتاليين (${lists.noreply.length})`, href: `/renewal${qs({ m, view: "noreply" })}` },
         ]} />
-        <a className="btn secondary" href={`/api/export/renewal${qs({ m, view, format: "xlsx" })}`}><Icon.download /> تصدير Excel</a>
+        <a className="btn secondary" href={`/api/export/renewal${qs({ m, view, end: endSel || undefined, format: "xlsx" })}`}><Icon.download /> تصدير Excel</a>
       </div>
+      {view === "soon" && (
+        <div className="chips">
+          <span className="muted">آخر شهر:</span>
+          <Link href={`/renewal${qs({ m, view: "soon" })}`} aria-current={!endSel ? "page" : undefined}>الكل ({lists.soon.length})</Link>
+          {soonMonths.map((x) => <Link key={x} href={`/renewal${qs({ m, view: "soon", end: x })}`} aria-current={endSel === x ? "page" : undefined}>{fmtMonth(x)} ({soonCount(x)})</Link>)}
+        </div>
+      )}
       {view === "ending" && (
         <div className="chips">
           <Link href={`/renewal${qs({ m: cm, view: "ending" })}`} aria-current={m === cm ? "page" : undefined}>تنتهي هذا الشهر ({fmtMonth(cm)})</Link>
@@ -71,7 +84,7 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
       )}
       <ActionForm action={view === "ending" ? endingBulk : view === "ended" || view === "noreply" ? stopDecisions : sendForRenewal} resetOnOk>
         <div className="card">
-          <input type="hidden" name="f_view" value={view} /><input type="hidden" name="f_m" value={m} />
+          <input type="hidden" name="f_view" value={view} /><input type="hidden" name="f_m" value={m} /><input type="hidden" name="f_end" value={endSel} />
           {all.length > list.length && view !== "sent" && (
             <label className="check all-matching"><input type="checkbox" name="allMatching" value="1" /> طبّق على كل الـ<b>{all.length.toLocaleString("en-US")}</b> قرار اللي في القائمة (مش بس الـ{list.length} المعروضين)</label>
           )}
@@ -120,8 +133,8 @@ export default async function RenewalPage({ searchParams }: { searchParams: SP }
           {pages > 1 && (
             <div className="pager">
               <span className="muted">صفحة {page} من {pages} · {((page - 1) * PER + 1).toLocaleString("en-US")}–{Math.min(page * PER, all.length).toLocaleString("en-US")} من {all.length.toLocaleString("en-US")}</span>
-              {page > 1 && <Link className="btn secondary small" href={`/renewal${qs({ m, view, page: String(page - 1) })}`}>السابق</Link>}
-              {page < pages && <Link className="btn secondary small" href={`/renewal${qs({ m, view, page: String(page + 1) })}`}>التالي</Link>}
+              {page > 1 && <Link className="btn secondary small" href={`/renewal${qs({ m, view, end: endSel || undefined, page: String(page - 1) })}`}>السابق</Link>}
+              {page < pages && <Link className="btn secondary small" href={`/renewal${qs({ m, view, end: endSel || undefined, page: String(page + 1) })}`}>التالي</Link>}
             </div>
           )}
         </div>

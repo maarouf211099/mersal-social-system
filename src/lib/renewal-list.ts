@@ -43,7 +43,8 @@ export async function expandAllMatching(f: FormData) {
   if (f.get("allMatching") !== "1") return;
   f.delete("allMatching");
   const view = String(f.get("f_view") ?? "soon") as RenewalView;
-  const { ids } = await renewalLists(String(f.get("f_m") ?? currentMonth()));
+  const { ids, endOf } = await renewalLists(String(f.get("f_m") ?? currentMonth()));
+  const end = view === "soon" ? String(f.get("f_end") ?? "") : ""; // «تنتهي خلال» متفلترة على شهر واحد
   f.delete("ids");
-  for (const id of ids[view] ?? []) f.append("ids", id);
+  for (const id of ids[view] ?? []) if (!end || endOf.get(id) === end) f.append("ids", id);
 }
