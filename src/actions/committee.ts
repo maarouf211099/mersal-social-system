@@ -46,10 +46,7 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
     const responsible = str(f, "responsible") || u.id;
     if (!(await prisma.user.findFirst({ where: { id: responsible, isActive: true, deletedAt: null } }))) fail("اختار المسؤول.");
     const grants = plan.lines.filter((l) => l.action === "grant");
-    const overlaps = grants.filter((l) => l.overlap);
-    const override = str(f, "override") === "1";
-    if (overlaps.length && !(override && can(u, "decision.override")))
-      fail(`${overlaps.map((l) => `«${l.service}» ${l.overlap}`).join(" · ")}. محتاج اعتماد المشرف للتداخل (أو أوقف القرار القديم الأول).`);
+    const replaced = grants.flatMap((l) => l.replaces.map((x) => ({ ...x, service: l.service })));
     // بيانات الاستلام لكل خدمة: اللي اقترحه السيستم + اللي الموظفة كتبته
     const recvOf = grants.map((l) => ({ ...(l.recv ?? {}), ...readRecvFields(f, `r${l.i}_`) }));
     const exists = plan.caseExists;
@@ -66,7 +63,7 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
         no = await nextDecisionNo();
         const d = await tx.decision.create({ data: {
           no, caseCode: cd.caseCode, issueDate: cd.decisionDate!, text: cd.decisionText, createdById: u.id,
-          overrideNote: overlaps.length ? `قرار لجنة #${cd.committeeRef} — تداخل اعتمده ${u.name}` : "",
+          overrideNote: replaced.length ? `قرار لجنة #${cd.committeeRef} — بدل ${[...new Set(replaced.map((x) => x.decisionNo))].join("، ")} (نفس الخدمة)` : "",
           lines: { create: grants.map((l, k) => ({
             ...recvOf[k], caseCode: cd.caseCode, serviceId: l.svc!.id, amount: l.amountN, months: l.months, startMonth: l.start!, endMonth: l.end!,
             note: l.note, mismatchNote: l.months === 0 ? "مرة واحدة (قرار لجنة)" : "",
@@ -74,6 +71,23 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
         } });
         decisionId = d.id;
         await logOp(tx, u.id, AUTO_OPS.decision, { caseCode: cd.caseCode, result: `${no} · قرار لجنة #${cd.committeeRef} · ${grants.map((l) => l.service).join("، ")}`, ref: d.id });
+      }
+      // القرار القديم بنفس الخدمة: يتقفل على آخر شهر اتبعت، واللي بعده ومااتبعتش يتوقف (والخدمات التانية في القديم ماتتلمسش)
+      for (const x of replaced) {
+        const why = `اتقفل بقرار لجنة #${cd.committeeRef}${no ? ` (القرار ${no})` : ""} بنفس الخدمة`;
+        const line = await tx.decisionLine.findUnique({ where: { id: x.lineId } });
+        if (!line || line.status !== "active" || line.stoppedAt) continue;
+        if (!x.closeAt) await tx.decisionLine.update({ where: { id: x.lineId }, data: { status: "withdrawn", stoppedAt: new Date(), stoppedById: u.id, stopReason: `${why} — مااتبعتش منه حاجة` } });
+        else if (x.closeAt < line.endMonth) await tx.decisionLine.update({ where: { id: x.lineId }, data: { endMonth: x.closeAt, note: [line.note, `${why} (كانت لحد ${line.endMonth})`].filter(Boolean).join(" · ") } });
+        const ents = await tx.entitlement.findMany({ where: { lineId: x.lineId, sentAt: null, legacySent: false, stoppedAt: null, ...(x.closeAt ? { month: { gt: x.closeAt } } : {}) }, select: { id: true } });
+        if (ents.length) {
+          await tx.entitlement.updateMany({ where: { id: { in: ents.map((e) => e.id) } }, data: { stoppedAt: new Date(), stoppedReason: why } });
+          await tx.task.updateMany({ where: { entitlementId: { in: ents.map((e) => e.id) }, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "cancelled", result: `أُلغيت: ${why}` } });
+        }
+        // القرار القديم كله اتغطى بالجديد (كل خدماته الشغالة اتقفلت) ← «تم التجديد»
+        const left = await tx.decisionLine.count({ where: { decisionId: x.decisionId, status: "active", stoppedAt: null, id: { notIn: replaced.map((r) => r.lineId) } } });
+        if (!left) await tx.decision.update({ where: { id: x.decisionId }, data: { renewalStatus: "renewed", renewalAt: new Date(), renewalById: u.id, renewalNote: `قرار لجنة #${cd.committeeRef}${no ? ` · ${no}` : ""}` } });
+        await logAudit(tx, u.id, "committee_replaced", cd.caseCode, { ref: cd.committeeRef, old: x.decisionNo, service: x.service, oldEnd: x.endMonth, closeAt: x.closeAt, ents: ents.length, decision: no || null });
       }
       for (const l of plan.lines.filter((x) => x.action === "exclude")) {
         const r = await applyExclusion(tx, { caseCode: cd.caseCode, serviceId: l.svc!.id, serviceName: l.service, fromMonth: plan.due!, decisionDate: cd.decisionDate!, ref: cd.committeeRef, reason: l.note, userId: u.id });
@@ -84,10 +98,10 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
         decisionId, responsibleId: responsible, correctionRequested: false,
       } });
       await logAudit(tx, u.id, "committee_confirmed", cd.caseCode, {
-        ref: cd.committeeRef, version: cd.sourceVersion, decision: no || null, responsible, due: plan.due, lines: plan.lines.map(lineText), override: overlaps.length ? true : undefined,
+        ref: cd.committeeRef, version: cd.sourceVersion, decision: no || null, responsible, due: plan.due, lines: plan.lines.map(lineText), replaced: replaced.length ? replaced.map((x) => `${x.decisionNo}→${x.closeAt ?? "ملغي"}`) : undefined,
       });
     });
-    return `تم تأكيد قرار اللجنة #${cd.committeeRef}${no ? ` — القرار ${no}` : ""}${exists ? "" : ` وتسجيل الحالة ${cd.caseCode}`}.`;
+    return `تم تأكيد قرار اللجنة #${cd.committeeRef}${no ? ` — القرار ${no}` : ""}${exists ? "" : ` وتسجيل الحالة ${cd.caseCode}`}${replaced.length ? ` · اتقفل ${[...new Set(replaced.map((x) => x.decisionNo))].join("، ")} (نفس الخدمة)` : ""}.`;
   });
   if (r?.ok) await syncInKind(true).catch((e) => console.error("[inkind]", e));
   if (r?.ok) redirect(`/committee?done=${encodeURIComponent(id)}`);

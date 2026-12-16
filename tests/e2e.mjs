@@ -675,6 +675,27 @@ if (process.env.CASES_MOCK_PORT) {
   ok((await p.locator(".cmp").innerText()).includes("950"), "النسختين جنب بعض");
   await p.locator('textarea[name="note"]').fill("هتتعدّل من الشهر الجاي");
   ok((await submit("تم التعامل — اعتماد النسخة الجديدة")).includes("المعتمدة"), "المسؤول بيعتمد النسخة الجديدة بملاحظة");
+  // قرار جديد لنفس الكود: نفس الخدمة ← القديم يتقفل على آخر شهر اتبعت · خدمة مختلفة ← القديم مايتلمسش
+  const todayC = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date());
+  put({ decision_id: 9003, case_code: "5004", decision_date: todayC, social_lines: [{ service: "كفالة شهرية", action: "grant", amount: 900, qty: null, months: 6, note: "" }] });
+  put({ decision_id: 9004, case_code: "5004", decision_date: todayC, social_lines: [{ service: "كارت كازيون (الكارت الغذائي)", action: "grant", amount: 400, qty: null, months: 3, note: "" }] });
+  await sync();
+  const confirmRef = async (ref) => {
+    await go("/committee?tab=pending");
+    await p.locator("tr", { hasText: `#${ref}` }).getByRole("link").last().click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
+    const page = await p.locator("main").innerText();
+    await p.locator('select[name="r0_recvMethod"]').selectOption("البريد").catch(() => {});
+    await p.locator('input[name="r0_recvName"]').fill("مستلم لجنة").catch(() => {});
+    await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
+    return { page };
+  };
+  const r9004 = await confirmRef(9004);
+  ok(!r9004.page.includes("بيقفل قرار") && p.url().includes("done="), "قرار لجنة بخدمة مختلفة لنفس الكود بيتضاف من غير مايلمس القديم");
+  const r9003 = await confirmRef(9003);
+  ok(r9003.page.includes("بيقفل قرار") && p.url().includes("done="), "قرار لجنة بنفس الخدمة: شاشة التأكيد بتقول إن القديم هيتقفل، والتأكيد مش محتاج اعتماد تداخل");
+  await go("/cases/5004");
+  const c5004 = await p.locator("main").textContent();
+  ok(c5004.includes("بقرار لجنة #9003") && c5004.includes("900") && c5004.includes("كارت كازيون"), "القرار القديم بنفس الخدمة اتقفل، والجديد والكارت اتسجلوا");
   const audit = await (await p.request.get(BASE + "/api/audit/decisions")).json();
   const a9001 = audit.items.find((x) => x.committee_ref === 9001);
   ok(a9001 && a9001.confirmed_by && a9001.confirmed_at && a9001.source_version && a9001.pulled_at && a9001.source_changed_at && "correction_requested" in a9001, "واجهة المراجعة /api/audit/decisions فيها كل الحقول");

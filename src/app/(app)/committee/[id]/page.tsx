@@ -79,7 +79,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
           <Table heads={["الخدمة", "الإجراء", "القيمة", "الكمية", "المدة", "التنفيذ", "ملاحظة"]}>
             {plan.lines.map((l) => (
               <tr key={l.i}>
-                <td>{l.service}{!l.svc && <span className="cell-sub"><Badge tone="bad">مش موجودة في السيستم</Badge></span>}{l.overlap && <span className="cell-sub"><Badge tone="warn">{l.overlap}</Badge></span>}</td>
+                <td>{l.service}{!l.svc && <span className="cell-sub"><Badge tone="bad">مش موجودة في السيستم</Badge></span>}{l.overlap && <span className="cell-sub"><Badge tone="info">{l.overlap}</Badge></span>}</td>
                 <td>{l.action === "exclude" ? <Badge tone="bad">استبعاد</Badge> : "صرف"}</td>
                 <td className="num">{l.amount != null ? money(l.amount) : "—"}</td>
                 <td className="num">{l.qty ?? "—"}</td>
@@ -105,9 +105,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
               </fieldset>
             ))}
             <div className="fgrid">{respSelect(u.id)}</div>
-            {plan.lines.some((l) => l.overlap) && can(u, "decision.override") && (
-              <label className="check"><input type="checkbox" name="override" value="1" /> اعتماد التداخل مع القرار الساري (مشرف)</label>
-            )}
+            
             <div className="inline"><Submit disabled={plan.problems.length > 0} pendingText="جارٍ التأكيد…">تأكيد</Submit></div>
           </div>
         </ActionForm>
