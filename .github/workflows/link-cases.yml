@@ -1,0 +1,30 @@
+name: ربط مرسال الأونلاين
+
+# بيتشغّل يدوي بس (Actions ← «ربط مرسال الأونلاين» ← Run workflow): بيظبط السر المشترك واللينكات
+# في .env بتاع سيستم الخدمات ومرسال الأونلاين (على نفس السيرفر)، وبعدين بيعيد نشر سيستم الخدمات بيها.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  link:
+    runs-on: [self-hosted, mersal-social]
+    concurrency:
+      group: deploy-mersal-social
+      cancel-in-progress: false
+    env:
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'D:\apis\mersal-social' }}
+      CASES_DIR: ${{ vars.CASES_DIR || 'D:\apis\case-system-app\case-system-app' }}
+      NEXT_TELEMETRY_DISABLED: "1"
+      RUNNER_TRACKING_ID: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: ظبط الإعدادات في الملفين
+        id: link
+        continue-on-error: true
+        run: node scripts/link-cases.mjs
+      - run: npm ci
+      - name: إعادة نشر سيستم الخدمات بالإعدادات الجديدة
+        run: node scripts/deploy.mjs
