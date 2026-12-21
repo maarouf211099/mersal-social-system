@@ -17,12 +17,21 @@ import { ActionForm, Submit } from "@/components/forms";
 // الموقف في المتابعة (بنفس أسماء السيستم، و«لم يتم الصرف» = تم الرد ولم يتم الصرف)
 const FOLLOW_STAGES: [string, string][] = [["sent", "تم الإرسال"], ["trans", "تم التحويل"], ["wait", "في انتظار المتابعة"], ["noans", "لم يتم الرد"], ["notpaid", "تم الرد ولم يتم الصرف"], ["recv", "تم الرد وتم الصرف"], ["deliv", "تم التسليم"], ["stuck", "متعثر"], ["refund", "مسترد"], ["stop", "موقوف"]];
 
+// نتيجة الاتصال (من المحاولات المسجلة + نتيجة المتابعة)
+const RESULTS: [string, string][] = [["none", "لسه ماحدش اتصل"], ["no_answer", "لم يرد (المحاولات لسه مكملة)"], ["no_answer3", "لم يرد 3 مرات"], ["received", "رد وتم الصرف"], ["not_received", "رد ولم يتم الصرف"]];
+const ATTEMPTS: [string, string][] = [["0", "من غير محاولات"], ["1", "محاولة واحدة"], ["2", "محاولتين"], ["3", "3 محاولات أو أكتر"]];
+type FE = { attempts: unknown[]; unanswered: number; followResult: string };
+const resultOf = (e: FE) =>
+  e.followResult === "received" ? "received" : e.followResult === "not_received" ? "not_received" : e.followResult === "no_answer" || e.unanswered >= 3 ? "no_answer3"
+  : e.attempts.length === 0 ? "none" : e.unanswered > 0 ? "no_answer" : "received";
+const attemptsOf = (e: FE) => String(Math.min(3, e.attempts.length));
+
 const VIEWS = [{ key: "open", label: "مفتوحة" }, { key: "noans", label: "لم يتم الرد" }, { key: "done", label: "مكتملة" }, { key: "all", label: "الكل" }];
 
 export default async function FollowPage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
   const sp = await searchParams;
-  const m = monthOf(sp), view = one(sp.view) || "open", q = one(sp.q).trim(), stage = one(sp.stage), method = one(sp.method), who = one(sp.who);
+  const m = monthOf(sp), view = one(sp.view) || "open", q = one(sp.q).trim(), stage = one(sp.stage), method = one(sp.method), who = one(sp.who), res = one(sp.res), att = one(sp.att);
   const st = await getSettings();
   const [ents, names] = await Promise.all([loadEnts({ OR: [
     { month: m, OR: [{ sentAt: { not: null } }, { legacySent: true }] },
@@ -33,28 +42,40 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
   // المسؤول عن المتابعة = اللي مهمة المتابعة متسندة له
   const followTasks = base.length ? await prisma.task.findMany({ where: { kind: "follow", entitlementId: { in: base.map((e) => e.id) } }, select: { entitlementId: true, assigneeId: true } }) : [];
   const ownerOf = new Map(followTasks.map((t) => [t.entitlementId!, t.assigneeId]));
-  const stageCount = new Map<string, number>();
-  base.forEach((e) => stageCount.set(e.stage, (stageCount.get(e.stage) ?? 0) + 1));
   const methods = [...new Set(base.map((e) => e.case.recvMethod).filter(Boolean))].sort();
-  const list = base.filter((e) => {
-    // فلتر الموقف بيدوّر في الكل (مثلاً «تم الرد ولم يتم الصرف» عشان معاودة الاتصال)
-    if (stage) { if (e.stage !== stage) return false; }
-    else {
-      if (view === "open" && (e.followDone || e.stage === "stop" || e.stage === "refund")) return false;
-      if (view === "done" && !e.followDone) return false;
-      if (view === "noans" && e.stage !== "noans") return false;
+  // كل فلتر لوحده — والعدد جنب كل اختيار = بباقي الفلاتر المختارة (من غيره هو)
+  type Ent = (typeof base)[number];
+  const pass = (e: Ent, skip: string) => {
+    if (skip !== "stage") {
+      // فلتر الموقف بيدوّر في الكل (مثلاً «تم الرد ولم يتم الصرف» عشان معاودة الاتصال)
+      if (stage) { if (e.stage !== stage) return false; }
+      else {
+        if (view === "open" && (e.followDone || e.stage === "stop" || e.stage === "refund")) return false;
+        if (view === "done" && !e.followDone) return false;
+        if (view === "noans" && e.stage !== "noans") return false;
+      }
     }
+    if (skip !== "res" && res && resultOf(e) !== res) return false;
+    if (skip !== "att" && att && attemptsOf(e) !== att) return false;
     if (method && (method === "_none" ? e.case.recvMethod : e.case.recvMethod !== method)) return false;
     if (who && (who === "_none" ? ownerOf.get(e.id) : ownerOf.get(e.id) !== who)) return false;
     return !q || e.caseCode.includes(q) || e.case.name.includes(q) || e.case.phone.includes(q);
-  });
+  };
+  const countBy = (skip: string, key: (e: Ent) => string) => {
+    const mp = new Map<string, number>();
+    base.forEach((e) => { if (pass(e, skip)) mp.set(key(e), (mp.get(key(e)) ?? 0) + 1); });
+    return mp;
+  };
+  const stageCount = countBy("stage", (e) => e.stage), resCount = countBy("res", resultOf), attCount = countBy("att", attemptsOf);
+  const list = base.filter((e) => pass(e, ""));
+  const filtered = !!(stage || res || att || method || who || q);
   return (
     <>
       <PageHead title="المتابعة" sub="أي خدمة بتنزل هنا أول ما تتبعت. اللي بيانات استلامها ناقصة مش بتظهر لحد ما تكمل. مسؤولية الموظف تكتمل بالرد أو بعد 3 محاولات موثقة.">
         <MonthSelect value={m} options={monthOpts(m)} />
       </PageHead>
       <div className="toolbar">
-        <Seg current={stage ? "" : view} items={VIEWS.map((v) => ({ ...v, href: `/follow${qs({ m, view: v.key, method, who })}` }))} />
+        <Seg current={stage ? "" : view} items={VIEWS.map((v) => ({ ...v, href: `/follow${qs({ m, view: v.key, method, who, res, att })}` }))} />
       </div>
       <form className="toolbar filters">
         <input type="hidden" name="m" value={m} /><input type="hidden" name="view" value={view} />
@@ -64,6 +85,18 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
             {FOLLOW_STAGES.map(([k, l]) => <option key={k} value={k}>{l} ({stageCount.get(k) ?? 0})</option>)}
           </AutoSubmitSelect>
         </label>
+        <label className="field"><span>نتيجة الاتصال</span>
+          <AutoSubmitSelect name="res" defaultValue={res}>
+            <option value="">الكل</option>
+            {RESULTS.map(([k, l]) => <option key={k} value={k}>{l} ({resCount.get(k) ?? 0})</option>)}
+          </AutoSubmitSelect>
+        </label>
+        <label className="field"><span>عدد المحاولات</span>
+          <AutoSubmitSelect name="att" defaultValue={att}>
+            <option value="">الكل</option>
+            {ATTEMPTS.map(([k, l]) => <option key={k} value={k}>{l} ({attCount.get(k) ?? 0})</option>)}
+          </AutoSubmitSelect>
+        </label>
         <label className="field"><span>طريقة الصرف</span>
           <AutoSubmitSelect name="method" defaultValue={method}><option value="">الكل</option>{methods.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجلة</option></AutoSubmitSelect>
         </label>
@@ -71,9 +104,10 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
           <AutoSubmitSelect name="who" defaultValue={who}><option value="">الكل</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="_none">غير مسندة</option></AutoSubmitSelect>
         </label>
         <label className="field grow"><span>بحث</span><input type="search" name="q" defaultValue={q} placeholder="كود، اسم، هاتف" /></label>
-        <div className="auto inline"><button className="btn secondary">بحث</button>{(stage || method || q || who) && <Link className="btn ghost" href={`/follow${qs({ m, view })}`}>مسح</Link>}</div>
+        <div className="auto inline"><button className="btn secondary">بحث</button>{filtered && <Link className="btn ghost" href={`/follow${qs({ m, view })}`}>مسح</Link>}</div>
       </form>
       {stage === "notpaid" && <div className="alert warn"><span>دول اللي ردوا وقالوا لسه ما صرفوش. كلّمهم تاني: لو صرفوا اضغط «اتصرف بعد المعاودة» والحالة تتقفل للشهر.</span></div>}
+      <div className="follow-count"><b className="num">{list.length}</b> {filtered ? "نتيجة بالفلاتر دي" : "متابعة في العرض ده"}{filtered && <span className="muted"> · من {base.length} متابعة في الشهر</span>}</div>
       <div className="card">
         <Table wide heads={["الحالة", "الخدمة", "طريقة الصرف", "المسؤول", "المحاولات", "الموقف", "تسجيل نتيجة الاتصال"]} empty="لا توجد متابعات في هذا العرض.">
           {list.map((e) => {
