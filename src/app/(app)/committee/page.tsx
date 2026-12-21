@@ -27,6 +27,13 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
   const sp = await searchParams;
   const tab = TABS.find((t) => t.key === one(sp.tab)) ?? TABS[0];
   const q = one(sp.q).trim();
+  // راجعة من التأكيد: القرار اتسجل فين (والقديم بنفس الخدمة اتقفل ولا لأ)
+  const doneId = one(sp.done);
+  const done = doneId ? await prisma.committeeDecision.findUnique({ where: { id: doneId }, select: { committeeRef: true, caseCode: true, caseName: true, status: true, decisionId: true } }) : null;
+  const [doneDec, doneRepl] = done ? await Promise.all([
+    done.decisionId ? prisma.decision.findUnique({ where: { id: done.decisionId }, select: { id: true, no: true, _count: { select: { lines: true } } } }) : null,
+    prisma.auditLog.findMany({ where: { action: "committee_replaced", target: done.caseCode, meta: { path: ["ref"], equals: done.committeeRef } }, select: { meta: true } }),
+  ]) : [null, []];
   maybeSync().catch(() => {}); // لو آخر سحب عدّى عليه ساعة — في الخلفية
   const [rows, counts, st, names] = await Promise.all([
     prisma.committeeDecision.findMany({
@@ -56,6 +63,16 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
       </div>
       {open && n(["pending"]) > 0 && cyc.closing && (
         <div className="alert bad" role="alert">⏰ الدورة الحالية ({cyc.start} ← {cyc.end}) بتخلص {cyc.daysLeft === 0 ? "النهارده" : `بعد ${cyc.daysLeft} يوم`} — فيه <b>{n(["pending"])}</b> قرار لسه ما اتأكدش. أكّديهم قبل التوليد عشان صرفهم مايتأخرش.</div>
+      )}
+      {done?.status === "confirmed" && (
+        <div className="alert ok" role="status">
+          <span>✅ اتأكد قرار اللجنة #{done.committeeRef} للحالة <b className="num">{done.caseCode}</b>{done.caseName ? ` (${done.caseName})` : ""}
+            {doneDec ? <> واتسجل في «الحالات والقرارات» قرار <b className="num">{doneDec.no}</b> ({doneDec._count.lines} خدمة)</> : " (استبعاد بس — مفيش قرار صرف جديد)"}
+            {doneRepl.length > 0 && <> · اتقفل القديم بنفس الخدمة: {doneRepl.map((a) => { const m = (a.meta ?? {}) as { old?: string; service?: string; closeAt?: string | null }; return `${m.old ?? ""} (${m.service ?? ""}) ${m.closeAt ? `على ${fmtMonth(m.closeAt)}` : "اتلغى — مااتبعتش منه حاجة"}`; }).join(" · ")}</>}
+            {doneRepl.length === 0 && doneDec && " · القرارات القديمة للحالة زي ما هي"}.
+          </span>
+          <span className="inline"><Link className="btn small" href={`/cases/${encodeURIComponent(done.caseCode)}`}>افتح الحالة</Link>{doneDec && <Link className="btn secondary small" href={`/decisions/${doneDec.id}`}>افتح القرار</Link>}</span>
+        </div>
       )}
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
@@ -88,6 +105,7 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
                   <Badge tone={TONE[r.status]}>{STATUS_LABELS[r.status]}</Badge>
                   {r.status === "correction" && <span className="cell-sub">{r.correctionReason}</span>}
                   {r.status === "confirmed" && <span className="cell-sub">{names.name(r.confirmedById)} · {fmtTs(r.confirmedAt)}</span>}
+                  {r.decisionId && <span className="cell-sub"><Link href={`/decisions/${r.decisionId}`}>اتسجل في الحالات والقرارات ←</Link></span>}
                   {r.status === "source_changed" && <span className="cell-sub">{fmtTs(r.sourceChangedAt)}{r.deleted ? " · اتمسح" : ""}</span>}
                 </td>
                 <td className="nowrap"><Link className="btn small" href={`/committee/${r.id}`}>{r.status === "pending" ? "مراجعة وتأكيد" : "فتح"}</Link></td>

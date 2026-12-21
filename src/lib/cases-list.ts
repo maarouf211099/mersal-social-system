@@ -74,12 +74,14 @@ export const caseInclude = (lineWhere: Prisma.DecisionLineWhereInput | undefined
 
 /** ترتيب الحالات بتاريخ القرار من الأقدم للأحدث: الحالة مكانها بآخر قرار اتسجل لها (اللي بيطابق الفلاتر)،
  *  ونفس التاريخ ← اللي اتسجل الأول يظهر الأول. الحالات اللي مالهاش قرارات في الآخر */
-export async function orderedCaseCodes(where: Prisma.CaseWhereInput, lineWhere?: Prisma.DecisionLineWhereInput) {
+export async function orderedCaseCodes(where: Prisma.CaseWhereInput, lineWhere?: Prisma.DecisionLineWhereInput, newestFirst = false) {
   const rows = await prisma.case.findMany({
     where,
-    select: { code: true, decisions: { where: lineWhere ? { lines: { some: lineWhere } } : undefined, select: { issueDate: true, createdAt: true }, orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }], take: 1 } },
+    select: { code: true, decisions: { where: lineWhere ? { lines: { some: lineWhere } } : undefined, select: { issueDate: true, createdAt: true }, orderBy: newestFirst ? [{ createdAt: "desc" }] : [{ issueDate: "desc" }, { createdAt: "desc" }], take: 1 } },
   });
-  const key = (r: (typeof rows)[number]) => r.decisions[0] ? [r.decisions[0].issueDate.getTime(), r.decisions[0].createdAt.getTime()] : [Infinity, Infinity];
+  // «الأحدث الأول»: بآخر قرار اتسجل للحالة (وقت التسجيل) — عشان القرار اللي لسه متسجل (زي تأكيد قرار لجنة) يبان فوق
+  const key = (r: (typeof rows)[number]) => !r.decisions[0] ? [Infinity, Infinity]
+    : newestFirst ? [-r.decisions[0].createdAt.getTime(), -r.decisions[0].issueDate.getTime()] : [r.decisions[0].issueDate.getTime(), r.decisions[0].createdAt.getTime()];
   return rows
     .map((r) => ({ code: r.code, k: key(r) }))
     .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.code.localeCompare(b.code, "en", { numeric: true }))

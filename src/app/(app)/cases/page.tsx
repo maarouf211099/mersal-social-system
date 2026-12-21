@@ -26,10 +26,11 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
   const f = readCaseFilter((k) => one(sp[k]));
   const { q, gov, nat, data, status, svc, donation, start, end, res, recv, from, to, resexp } = f;
   const page = Math.max(1, Number(one(sp.page)) || 1);
+  const sort = one(sp.sort) === "new" ? "new" : "";
   const { where, lineWhere, hasLineFilter, cm } = caseWhere(f);
   // الترتيب: بتاريخ القرار من الأقدم للأحدث (ونفس التاريخ ← اللي اتسجل الأول)
   const [codes, services] = await Promise.all([
-    orderedCaseCodes(where, hasLineFilter ? lineWhere : undefined),
+    orderedCaseCodes(where, hasLineFilter ? lineWhere : undefined, sort === "new"),
     prisma.service.findMany({ orderBy: { sort: "asc" }, select: { id: true, name: true } }),
   ]);
   const total = codes.length;
@@ -43,7 +44,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
 
   return (
     <>
-      <PageHead title="الحالات والقرارات" sub="البيانات الأساسية وبيانات الاستلام وكل قرار بخدمته ونصه وبدايته ونهايته وملخص الصرف · مرتبة بتاريخ القرار من الأقدم للأحدث">
+      <PageHead title="الحالات والقرارات" sub={`البيانات الأساسية وبيانات الاستلام وكل قرار بخدمته ونصه وبدايته ونهايته وملخص الصرف · ${sort === "new" ? "آخر قرار اتسجل فوق" : "مرتبة بتاريخ القرار من الأقدم للأحدث"}`}>
       </PageHead>
       <CasesTabs current="cases" />
       <form className="toolbar filters">
@@ -60,10 +61,11 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
         <label className="field"><span>بيانات الاستلام</span><AutoSubmitSelect name="data" defaultValue={data}><option value="">الكل</option><option value="missing">ناقصة</option><option value="ok">مكتملة</option></AutoSubmitSelect></label>
         <label className="field"><span>المحافظة</span><AutoSubmitSelect name="gov" defaultValue={gov}><option value="">الكل</option>{GOVS.map((g) => <option key={g}>{g}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>الجنسية</span><AutoSubmitSelect name="nat" defaultValue={nat}><option value="">الكل</option>{NATS.map((g) => <option key={g}>{g}</option>)}</AutoSubmitSelect></label>
+        <label className="field"><span>الترتيب</span><AutoSubmitSelect name="sort" defaultValue={sort}><option value="">تاريخ القرار: الأقدم الأول</option><option value="new">آخر قرار اتسجل فوق</option></AutoSubmitSelect></label>
         <label className="field"><span>التمويل</span><AutoSubmitSelect name="donation" defaultValue={donation}><option value="">الكل</option><option value="1">تحتاج لتبرع</option></AutoSubmitSelect></label>
         <div className="auto inline">
           <button className="btn secondary">بحث</button>
-          {anyFilter && <Link className="btn secondary" href="/cases">مسح الفلاتر</Link>}
+          {anyFilter && <Link className="btn secondary" href={`/cases${qs({ sort: sort || undefined })}`}>مسح الفلاتر</Link>}
         </div>
       </form>
       <div className="toolbar" style={{ alignItems: "center" }}>
@@ -151,8 +153,8 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
       {pages > 1 && (
         <div className="pager">
           <span className="muted">صفحة {page} من {pages}</span>
-          {page > 1 && <Link className="btn secondary small" href={`/cases${qs({ ...filt, page: String(page - 1) })}`}>السابق</Link>}
-          {page < pages && <Link className="btn secondary small" href={`/cases${qs({ ...filt, page: String(page + 1) })}`}>التالي</Link>}
+          {page > 1 && <Link className="btn secondary small" href={`/cases${qs({ ...filt, sort: sort || undefined, page: String(page - 1) })}`}>السابق</Link>}
+          {page < pages && <Link className="btn secondary small" href={`/cases${qs({ ...filt, sort: sort || undefined, page: String(page + 1) })}`}>التالي</Link>}
         </div>
       )}
     </>
