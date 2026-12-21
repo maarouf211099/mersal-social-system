@@ -1,0 +1,49 @@
+// فحص للقراءة بس: قرارات اللجنة اللي اتسحبت واتأكدت — اتسجلت في «الحالات والقرارات» ولا لأ؟
+// مابيطبعش أسماء ولا أكواد حالات (لوج الـActions ممكن يبقى عام) — أرقام وأرقام قرارات مرسال بس.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseEnv } from "./env-file.mjs";
+
+const dir = process.env.DEPLOY_DIR || "D:\\apis\\mersal-social";
+process.env.DATABASE_URL = parseEnv(readFileSync(join(dir, ".env"), "utf8")).DATABASE_URL;
+const { PrismaClient } = await import("@prisma/client");
+const db = new PrismaClient();
+const say = (...a) => console.log(...a);
+try {
+  const st = await db.setting.findUnique({ where: { key: "committee_sync" } }).catch(() => null);
+  const s = st?.value ?? {};
+  say(`آخر سحب: ${s.lastRunAt ?? "—"} · آخر سحب ناجح: ${s.lastOkAt ?? "—"} · الخطأ: ${s.lastError || "مفيش"}`);
+  const by = await db.committeeDecision.groupBy({ by: ["status"], _count: true });
+  say("قرارات اللجنة حسب الوضع:", by.map((b) => `${b.status}=${b._count}`).join(" · ") || "مفيش");
+  const services = new Set((await db.service.findMany({ select: { name: true } })).map((x) => x.name));
+  const all = await db.committeeDecision.findMany({ select: { committeeRef: true, status: true, caseCode: true, decisionId: true, lines: true, confirmedAt: true } });
+  const lines = (r) => (Array.isArray(r.lines) ? r.lines : []);
+  // خدمات بأسماء مش موجودة في السيستم (بتمنع التأكيد)
+  const unknown = new Map();
+  for (const r of all.filter((r) => r.status === "pending" || r.status === "correction"))
+    for (const l of lines(r)) if (l?.service && !services.has(l.service)) unknown.set(l.service, (unknown.get(l.service) ?? 0) + 1);
+  say("خدمات في القرارات المستنية مش موجودة في السيستم بنفس الاسم:", [...unknown].map(([k, n]) => `«${k}» (${n})`).join(" · ") || "مفيش");
+  const conf = all.filter((r) => r.status === "confirmed");
+  const noDec = conf.filter((r) => !r.decisionId);
+  const exclOnly = noDec.filter((r) => lines(r).length && lines(r).every((l) => l?.action === "exclude"));
+  say(`اتأكدت: ${conf.length} · من غير قرار في السيستم: ${noDec.length} (منهم استبعاد بس: ${exclOnly.length})`);
+  if (noDec.length - exclOnly.length) say("  أرقام مرسال اللي اتأكدت من غير قرار ومش استبعاد:", noDec.filter((r) => !exclOnly.includes(r)).map((r) => "#" + r.committeeRef).join(" "));
+  const decIds = conf.map((r) => r.decisionId).filter(Boolean);
+  const decs = await db.decision.findMany({ where: { id: { in: decIds } }, select: { id: true, status: true, caseCode: true, _count: { select: { lines: true } } } });
+  const decOf = new Map(decs.map((d) => [d.id, d]));
+  const missing = conf.filter((r) => r.decisionId && !decOf.has(r.decisionId));
+  say(`القرارات المتسجلة من التأكيد: ${decs.length} · مش لاقيها: ${missing.length}${missing.length ? " ← " + missing.map((r) => "#" + r.committeeRef).join(" ") : ""}`);
+  say("  وضعها:", Object.entries(decs.reduce((a, d) => ((a[d.status] = (a[d.status] ?? 0) + 1), a), {})).map(([k, n]) => `${k}=${n}`).join(" · ") || "—",
+    `· من غير خدمات: ${decs.filter((d) => !d._count.lines).length} · كود مختلف عن قرار اللجنة: ${conf.filter((r) => decOf.get(r.decisionId) && decOf.get(r.decisionId).caseCode !== r.caseCode).length}`);
+  const cases = new Set((await db.case.findMany({ where: { code: { in: conf.map((r) => r.caseCode) } }, select: { code: true } })).map((c) => c.code));
+  say(`حالات القرارات اللي اتأكدت موجودة في الحالات: ${conf.filter((r) => cases.has(r.caseCode)).length}/${conf.length}`);
+  // مكانهم في صفحة «الحالات والقرارات» (الترتيب: آخر قرار للحالة — الأقدم الأول، 50 في الصفحة)
+  const rows = await db.case.findMany({ select: { code: true, decisions: { select: { issueDate: true, createdAt: true }, orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }], take: 1 } } });
+  const key = (r) => (r.decisions[0] ? [r.decisions[0].issueDate.getTime(), r.decisions[0].createdAt.getTime()] : [Infinity, Infinity]);
+  const order = rows.map((r) => ({ code: r.code, k: key(r) })).sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.code.localeCompare(b.code, "en", { numeric: true })).map((r) => r.code);
+  const pages = Math.ceil(order.length / 50);
+  const pg = conf.filter((r) => cases.has(r.caseCode)).map((r) => Math.floor(order.indexOf(r.caseCode) / 50) + 1);
+  say(`صفحة «الحالات والقرارات»: ${order.length} حالة في ${pages} صفحة · الحالات اللي اتأكدت في الصفحات:`, [...new Set(pg)].sort((a, b) => a - b).join("، ") || "—");
+  const audits = await db.auditLog.groupBy({ by: ["action"], where: { action: { startsWith: "committee_" } }, _count: true }).catch((e) => (say("السجل:", e.message), []));
+  say("السجل:", audits.map((a) => `${a.action}=${a._count}`).join(" · ") || "—");
+} catch (e) { console.log("فشل:", String(e?.message ?? e).split("\n").filter(Boolean).slice(-2).join(" ")); process.exitCode = 1; } finally { await db.$disconnect(); }

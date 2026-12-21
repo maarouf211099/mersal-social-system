@@ -1,0 +1,22 @@
+name: فحص قرارات اللجنة
+
+# يدوي بس، وللقراءة بس: كام قرار اتسحب واتأكد، واتسجل في «الحالات والقرارات» ولا لأ.
+# مابيطبعش أسماء ولا أكواد حالات.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: [self-hosted, mersal-social]
+    env:
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'D:\apis\mersal-social' }}
+      RUNNER_TRACKING_ID: ""
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx prisma generate
+      - name: الفحص
+        run: node scripts/committee-check.mjs
