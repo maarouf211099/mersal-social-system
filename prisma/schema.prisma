@@ -825,3 +825,38 @@ model QaFinding {
   @@index([staffId])
   @@index([status])
 }
+
+// ───────────── تقارير الصرف (من الشركة/البنك/كازيون) ─────────────
+// بتترفع لكل شهر وبتتربط بالمتابعة وقت العرض: المالي بالرقم القومي، والكارت بالكود — الحذف وإعادة الرفع بيغيّر المتابعة على طول
+model PayReport {
+  id           String         @id @default(cuid())
+  month        String // YYYY-MM
+  kind         String // financial | card
+  fileName     String         @default("")
+  rowsCount    Int            @default(0)
+  uploadedById String?
+  createdAt    DateTime       @default(now())
+  rows         PayReportRow[]
+
+  @@index([month, kind])
+}
+
+model PayReportRow {
+  id       String    @id @default(cuid())
+  reportId String
+  report   PayReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  month    String
+  kind     String
+  rowNo    Int       @default(0)
+  idNo     String    @default("") // الرقم القومي (أرقام بس)
+  caseCode String    @default("")
+  name     String    @default("")
+  status   String    @default("") // موقف الصرف زي ما هو في التقرير
+  result   String    @default("other") // paid | notpaid | other
+  payDate  String    @default("")
+  branch   String    @default("")
+
+  @@index([month, idNo])
+  @@index([month, caseCode])
+  @@index([reportId])
+}

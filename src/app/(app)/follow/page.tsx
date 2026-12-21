@@ -13,6 +13,8 @@ import { Badge, CaseLink, PageHead, Seg, StageBadge, Table } from "@/components/
 import { addMonths, fmtMonth } from "@/lib/months";
 import { AutoSubmitSelect, MonthSelect } from "@/components/client";
 import { ActionForm, Submit } from "@/components/forms";
+import { PAY_RESULTS, bestRow } from "@/lib/pay-reports";
+import { loadPayIndex } from "@/lib/pay-reports-db";
 
 // الموقف في المتابعة (بنفس أسماء السيستم، و«لم يتم الصرف» = تم الرد ولم يتم الصرف)
 const FOLLOW_STAGES: [string, string][] = [["sent", "تم الإرسال"], ["trans", "تم التحويل"], ["wait", "في انتظار المتابعة"], ["noans", "لم يتم الرد"], ["notpaid", "تم الرد ولم يتم الصرف"], ["recv", "تم الرد وتم الصرف"], ["deliv", "تم التسليم"], ["stuck", "متعثر"], ["refund", "مسترد"], ["stop", "موقوف"]];
@@ -31,7 +33,7 @@ const VIEWS = [{ key: "open", label: "مفتوحة" }, { key: "noans", label: "�
 export default async function FollowPage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser();
   const sp = await searchParams;
-  const m = monthOf(sp), view = one(sp.view) || "open", q = one(sp.q).trim(), stage = one(sp.stage), method = one(sp.method), who = one(sp.who), res = one(sp.res), att = one(sp.att);
+  const m = monthOf(sp), view = one(sp.view) || "open", q = one(sp.q).trim(), stage = one(sp.stage), method = one(sp.method), who = one(sp.who), res = one(sp.res), att = one(sp.att), rep = one(sp.rep);
   const st = await getSettings();
   const [ents, names] = await Promise.all([loadEnts({ OR: [
     { month: m, OR: [{ sentAt: { not: null } }, { legacySent: true }] },
@@ -42,6 +44,10 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
   // المسؤول عن المتابعة = اللي مهمة المتابعة متسندة له
   const followTasks = base.length ? await prisma.task.findMany({ where: { kind: "follow", entitlementId: { in: base.map((e) => e.id) } }, select: { entitlementId: true, assigneeId: true } }) : [];
   const ownerOf = new Map(followTasks.map((t) => [t.entitlementId!, t.assigneeId]));
+  // تقارير الصرف المرفوعة لنفس شهر الخدمة (المالي بالرقم القومي، والكارت بالكود)
+  const pay = await loadPayIndex(base.map((e) => e.month));
+  const payOf = new Map(base.map((e) => [e.id, bestRow(pay.of(e))]));
+  const repOf = (e: { id: string; kind: string }) => { const r = payOf.get(e.id); return r ? r.result : e.kind === "financial" || e.kind === "card" ? "none" : "na"; };
   const methods = [...new Set(base.map((e) => e.case.recvMethod).filter(Boolean))].sort();
   // كل فلتر لوحده — والعدد جنب كل اختيار = بباقي الفلاتر المختارة (من غيره هو)
   type Ent = (typeof base)[number];
@@ -57,6 +63,7 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
     }
     if (skip !== "res" && res && resultOf(e) !== res) return false;
     if (skip !== "att" && att && attemptsOf(e) !== att) return false;
+    if (skip !== "rep" && rep && repOf(e) !== rep) return false;
     if (method && (method === "_none" ? e.case.recvMethod : e.case.recvMethod !== method)) return false;
     if (who && (who === "_none" ? ownerOf.get(e.id) : ownerOf.get(e.id) !== who)) return false;
     return !q || e.caseCode.includes(q) || e.case.name.includes(q) || e.case.phone.includes(q);
@@ -66,16 +73,17 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
     base.forEach((e) => { if (pass(e, skip)) mp.set(key(e), (mp.get(key(e)) ?? 0) + 1); });
     return mp;
   };
-  const stageCount = countBy("stage", (e) => e.stage), resCount = countBy("res", resultOf), attCount = countBy("att", attemptsOf);
+  const stageCount = countBy("stage", (e) => e.stage), resCount = countBy("res", resultOf), attCount = countBy("att", attemptsOf), repCount = countBy("rep", repOf);
   const list = base.filter((e) => pass(e, ""));
-  const filtered = !!(stage || res || att || method || who || q);
+  const filtered = !!(stage || res || att || rep || method || who || q);
   return (
     <>
       <PageHead title="المتابعة" sub="أي خدمة بتنزل هنا أول ما تتبعت. اللي بيانات استلامها ناقصة مش بتظهر لحد ما تكمل. مسؤولية الموظف تكتمل بالرد أو بعد 3 محاولات موثقة.">
+        <Link className="btn secondary small" href={`/follow/reports${qs({ m })}`}>تقارير الصرف</Link>
         <MonthSelect value={m} options={monthOpts(m)} />
       </PageHead>
       <div className="toolbar">
-        <Seg current={stage ? "" : view} items={VIEWS.map((v) => ({ ...v, href: `/follow${qs({ m, view: v.key, method, who, res, att })}` }))} />
+        <Seg current={stage ? "" : view} items={VIEWS.map((v) => ({ ...v, href: `/follow${qs({ m, view: v.key, method, who, res, att, rep })}` }))} />
       </div>
       <form className="toolbar filters">
         <input type="hidden" name="m" value={m} /><input type="hidden" name="view" value={view} />
@@ -95,6 +103,12 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
           <AutoSubmitSelect name="att" defaultValue={att}>
             <option value="">الكل</option>
             {ATTEMPTS.map(([k, l]) => <option key={k} value={k}>{l} ({attCount.get(k) ?? 0})</option>)}
+          </AutoSubmitSelect>
+        </label>
+        <label className="field"><span>تقرير الصرف</span>
+          <AutoSubmitSelect name="rep" defaultValue={rep}>
+            <option value="">الكل</option>
+            {[["paid", "تم الصرف حسب التقرير"], ["notpaid", "لم يتم الصرف حسب التقرير"], ["other", "موقف تاني في التقرير"], ["none", "مش في التقرير"]].map(([k, l]) => <option key={k} value={k}>{l} ({repCount.get(k) ?? 0})</option>)}
           </AutoSubmitSelect>
         </label>
         <label className="field"><span>طريقة الصرف</span>
@@ -120,7 +134,8 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
                 <td className="nowrap">{e.case.recvMethod || <span className="miss">غير مسجلة</span>}{e.case.recvPhone && <span className="cell-sub num">{e.case.recvPhone}</span>}{e.transfer && e.transfer.method !== e.case.recvMethod && <span className="cell-sub">اتحوّل: {e.transfer.method}</span>}</td>
                 <td className="nowrap">{ownerOf.get(e.id) ? names.name(ownerOf.get(e.id)) : <span className="muted">غير مسندة</span>}</td>
                 <td className="nowrap"><b style={{ color: e.followDone ? "var(--ok)" : "var(--bad)" }}>{e.attempts.length}/3</b>{last && <span className="cell-sub">{fmtTs(last.createdAt)} · {names.name(last.userId)}</span>}</td>
-                <td><StageBadge stage={e.stage} kind={e.kind} />{e.notPaidReason && <span className="cell-sub">{e.notPaidReason}{e.notPaidAction ? ` · ${e.notPaidAction}` : ""}</span>}</td>
+                <td><StageBadge stage={e.stage} kind={e.kind} />{e.notPaidReason && <span className="cell-sub">{e.notPaidReason}{e.notPaidAction ? ` · ${e.notPaidAction}` : ""}</span>}
+                  {(() => { const r = payOf.get(e.id); return r && <span className="cell-sub" title={r.name ? `الاسم في التقرير: ${r.name}` : undefined}><Badge tone={PAY_RESULTS[r.result]?.tone}>تقرير الصرف: {r.status || PAY_RESULTS[r.result]?.label}</Badge>{r.payDate && <span className="num nowrap"> {r.payDate}</span>}{r.branch && <> · {r.branch}</>}</span>; })()}</td>
                 <td>
                   {can(u, "follow") && ((canFollow(e.stage) && !e.followDone) || late) && (
                     <ActionForm action={followCall} className="inline">

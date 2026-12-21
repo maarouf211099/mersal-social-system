@@ -14,6 +14,12 @@ export function Submit({ children, className = "btn primary", pendingText = "ج�
   return <button className={className} disabled={pending || disabled} name={name} value={value}>{pending ? pendingText : children}</button>;
 }
 
+/** زرار حفظ بيسأل الأول (للحذف) */
+export function ConfirmSubmit({ children, confirmText, className = "btn danger small", pendingText = "…" }: { children: React.ReactNode; confirmText: string; className?: string; pendingText?: string }) {
+  const { pending } = useFormStatus();
+  return <button className={className} disabled={pending} onClick={(e) => { if (!confirm(confirmText)) e.preventDefault(); }}>{pending ? pendingText : children}</button>;
+}
+
 export function Feedback({ state, tempPwLabel = "كلمة المرور المؤقتة (تظهر مرة واحدة):" }: { state: State; tempPwLabel?: string }) {
   if (!state) return null;
   return (
