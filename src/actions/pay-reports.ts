@@ -34,7 +34,7 @@ export async function uploadPayReport(_p: State, f: FormData): Promise<State> {
     }, { timeout: 60_000 });
     const paid = rows.filter((x) => x.result === "paid").length, notpaid = rows.filter((x) => x.result === "notpaid").length;
     return `اترفع ${kindLabel(kind)} لشهر ${fmtMonth(month)}: ${rows.length} صف (تم الصرف ${paid} · لم يتم ${notpaid} · موقف تاني ${rows.length - paid - notpaid})`
-      + `${p!.badId ? ` · ${p!.badId} رقم قومي مش 14 رقم` : ""}${p!.skipped ? ` · ${p!.skipped} صف من غير ${kind === "financial" ? "رقم قومي" : "كود"} اتخطى` : ""}.`
+      + `${p!.badId ? ` · ${p!.badId} رقم مش 14 رقم (غالبًا جواز سفر أو كارت مفوضية — بيتربط برضه لو نفس الرقم متسجل عندنا)` : ""}${p!.skipped ? ` · ${p!.skipped} صف من غير ${kind === "financial" ? "رقم قومي" : "كود"} اتخطى` : ""}.`
       + ` الأعمدة اللي اتقرت: ${p!.cols.join("، ")}. (${rep.id.slice(-6)})`;
   });
 }

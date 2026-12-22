@@ -23,7 +23,8 @@ const text = (v: RCell) => (v === null || v === undefined ? "" : typeof v === "n
 /** الرقم القومي: أرقام بس (Excel ساعات بيقراه رقم، وساعات فيه مسافات أو أرقام عربي) */
 export const normId = (v: unknown) => {
   if (typeof v === "number") return Number.isFinite(v) ? Math.round(v).toString() : "";
-  return latin(String(v ?? "")).replace(/\D/g, "");
+  // أرقام وحروف لاتيني بس (جواز السفر / كارت المفوضية ممكن يبقى فيه حروف)
+  return latin(String(v ?? "")).toUpperCase().replace(/[^A-Z0-9]/g, "");
 };
 /** الكود: من غير مسافات، و«5004.0» ← «5004» */
 export const normCode = (v: unknown) => {
@@ -35,7 +36,7 @@ export const normCode = (v: unknown) => {
 export function classify(status: string): "paid" | "notpaid" | "other" {
   const s = fold(latin(status));
   if (!s) return "other";
-  if (/قيد|جاري|جار |تحت |انتظار|pending|processing|in progress/.test(s)) return "other";
+  if (/قيد|جاري|جار |تحت |انتظار|جاهز|متاح|pending|processing|in progress|ready/.test(s)) return "other";
   if (/(^| )(لم|لا|غير|عدم|مش|ما)( |$)|مرفوض|رفض|فشل|ملغ|الغاء|مرتجع|ارتجاع|مرجع|معلق|موقوف|ايقاف|متوقف|not|fail|reject|cancel|return|hold/.test(s)) return "notpaid";
   if (/تم|صرف|مصروف|منصرف|استلم|اتصرف|نجح|ناجح|مكتمل|paid|success|done|complete|delivered|collected/.test(s)) return "paid";
   return "other";
@@ -47,19 +48,23 @@ const fixDate = (v: RCell) => {
     const d = new Date(Math.round((v - 25569) * 86400000));
     return `${String(d.getUTCDate()).padStart(2, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${d.getUTCFullYear()}`;
   }
-  return latin(text(v));
+  const t = latin(text(v));
+  // «2026-12-09 00:00:00» / «2026/12/09» ← 09-12-2026
+  const m = t.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  return m ? `${m[3].padStart(2, "0")}-${m[2].padStart(2, "0")}-${m[1]}` : t;
 };
 
 // أسماء الأعمدة المتوقعة (أول اسم يطابق بالكامل، وبعدين اللي العنوان فيه الكلمة)
 const COLS: Record<string, string[]> = {
-  idNo: ["الرقم القومي", "رقم البطاقة", "الرقم القومي للمستلم", "رقم قومي", "رقم البطاقه القوميه", "بطاقة الرقم القومي", "national id", "nid", "id number"],
+  idNo: ["الرقم القومي", "رقم البطاقة", "الرقم القومي للمستلم", "رقم القومي للمستلم", "رقم القومي", "رقم قومي", "رقم البطاقه القوميه", "بطاقة الرقم القومي", "national id", "nid", "id number"],
   code: ["الكود", "كود الحالة", "كود", "رقم الكود", "code", "case code"],
   name: ["الاسم المحول به", "الاسم المحول له", "اسم المحول له", "اسم المستفيد", "اسم المستلم", "الاسم", "name", "beneficiary"],
   status: ["موقف الصرف", "حالة الصرف", "موقف", "الحالة", "الموقف", "status"],
   payDate: ["تاريخ الصرف", "تاريخ الاستلام", "التاريخ", "تاريخ", "date"],
   branch: ["الفرع", "فرع الصرف", "اسم الفرع", "فرع", "branch"],
+  area: ["منطقة الصرف", "المنطقة", "area"],
 };
-const LABEL: Record<string, string> = { idNo: "الرقم القومي / رقم البطاقة", code: "الكود", name: "الاسم", status: "موقف الصرف", payDate: "تاريخ الصرف", branch: "الفرع" };
+const LABEL: Record<string, string> = { idNo: "الرقم القومي / رقم البطاقة", code: "الكود", name: "الاسم", status: "موقف الصرف", payDate: "تاريخ الصرف", branch: "الفرع", area: "منطقة الصرف" };
 
 export type ParsedRow = { rowNo: number; idNo: string; caseCode: string; name: string; status: string; result: string; payDate: string; branch: string };
 export type Parsed = { rows: ParsedRow[]; cols: string[]; skipped: number; badId: number };
@@ -95,7 +100,7 @@ export function parseReport(sheet: RCell[][], kind: PayKind): Parsed {
     const status = text(get("status"));
     if (!(idNo || caseCode)) { if (row.some((c) => text(c))) out.skipped++; continue; }
     if (kind === "financial" && idNo.length !== 14) out.badId++;
-    out.rows.push({ rowNo: r + 1, idNo, caseCode, name: text(get("name")), status, result: classify(status), payDate: fixDate(get("payDate")), branch: text(get("branch")) });
+    out.rows.push({ rowNo: r + 1, idNo, caseCode, name: text(get("name")), status, result: classify(status), payDate: fixDate(get("payDate")), branch: [text(get("branch")), text(get("area"))].filter(Boolean).join(" · ") });
   }
   return out;
 }
