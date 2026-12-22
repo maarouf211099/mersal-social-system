@@ -18,6 +18,8 @@ try {
   const services = new Set((await db.service.findMany({ select: { name: true } })).map((x) => x.name));
   const all = await db.committeeDecision.findMany({ select: { committeeRef: true, status: true, caseCode: true, decisionId: true, lines: true, confirmedAt: true } });
   const lines = (r) => (Array.isArray(r.lines) ? r.lines : []);
+  const openNoLines = all.filter((r) => (r.status === "pending" || r.status === "correction") && !lines(r).length);
+  say(`مستنية ومن غير خدمات من اللجنة («ناقص الخدمات»): ${openNoLines.length} · نسخة «من غير سطور» من: ${s.noLinesFrom || "لسه ماتسحبتش"}`);
   // خدمات بأسماء مش موجودة في السيستم (بتمنع التأكيد)
   const unknown = new Map();
   for (const r of all.filter((r) => r.status === "pending" || r.status === "correction"))
