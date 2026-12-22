@@ -6,6 +6,7 @@ import { pickRecv, recvMissing, RECV_LINE_MISSING_WHERE } from "./recv";
 import { resExpRange } from "./residency";
 import { age, fmtDate } from "./format";
 import { DEC_STATUS_LABELS, RENEWAL_LABELS } from "./constants";
+import { vals } from "./multi";
 
 /** قيمة «غير مسجل» في فلاتر الإقامة وطريقة الاستلام */
 export const NONE = "_none";
@@ -28,21 +29,25 @@ export function readCaseFilter(get: (k: string) => string): CaseFilter {
 /** شروط البحث: على الحالة نفسها، وعلى خدمات القرارات (اللي بتتعرض كمان) */
 export function caseWhere(f: CaseFilter) {
   const cm = currentMonth();
+  // ☑️ اختيار متعدد («a|b» = أي واحدة منهم)
+  const none = (a: string[]) => a.map((x) => (x === NONE ? "" : x));
+  const statusOne = (st: string): Prisma.DecisionLineWhereInput => st === "active" ? { status: "active" as const, decision: { status: "active" as const }, endMonth: { gte: cm } }
+    : st === "ended" ? { OR: [{ status: "ended" as const }, { decision: { status: "ended" as const } }, { status: "active" as const, decision: { status: "active" as const }, endMonth: { lt: cm } }] }
+    : { OR: [{ status: st as any }, { decision: { status: st as any } }] };
+  const sts = vals(f.status);
   const lineWhere: Prisma.DecisionLineWhereInput = {
     AND: [
-      ...(f.svc ? [{ serviceId: f.svc }] : []),
+      ...(f.svc ? [{ serviceId: { in: vals(f.svc) } }] : []),
       ...(f.start ? [{ startMonth: f.start }] : []),
       ...(f.end ? [{ endMonth: f.end }] : []),
       // حالة الخدمة نفسها، أو حالة قرارها
-      ...(f.status === "active" ? [{ status: "active" as const, decision: { status: "active" as const }, endMonth: { gte: cm } }]
-        : f.status === "ended" ? [{ OR: [{ status: "ended" as const }, { decision: { status: "ended" as const } }, { status: "active" as const, decision: { status: "active" as const }, endMonth: { lt: cm } }] }]
-        : f.status ? [{ OR: [{ status: f.status as any }, { decision: { status: f.status as any } }] }] : []),
+      ...(sts.length ? [sts.length === 1 ? statusOne(sts[0]) : { OR: sts.map(statusOne) }] : []),
       ...(f.donation === "1" ? [{ decision: { needsDonation: true } }] : []),
       // تاريخ القرار (من / إلى)
       ...(f.from || f.to ? [{ decision: { issueDate: { ...(f.from ? { gte: new Date(`${f.from}T00:00:00Z`) } : {}), ...(f.to ? { lte: new Date(`${f.to}T00:00:00Z`) } : {}) } } }] : []),
       // بيانات الاستلام على الخدمة
-      ...(f.res ? [{ residencyStatus: f.res === NONE ? "" : f.res }] : []),
-      ...(f.recv ? [{ recvMethod: f.recv === NONE ? "" : f.recv }] : []),
+      ...(f.res ? [{ residencyStatus: { in: none(vals(f.res)) } }] : []),
+      ...(f.recv ? [{ recvMethod: { in: none(vals(f.recv)) } }] : []),
       ...(resExpRange(f.resexp) ? [{ residencyExpiry: resExpRange(f.resexp)! }] : []),
     ],
   };
@@ -55,8 +60,8 @@ export function caseWhere(f: CaseFilter) {
   const where: Prisma.CaseWhereInput = {
     AND: [
       q ? { OR: [{ code: { contains: q } }, { name: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }, { decisions: { some: { lines: { some: { OR: [{ recvPhone: { contains: q } }, { recvIdNo: { contains: q } }, { recvName: { contains: q, mode: "insensitive" } }] } } } } }, { unhcr: { contains: q } }, { decisions: { some: { no: { contains: q } } } }] } : {},
-      f.gov ? { governorate: f.gov } : {},
-      f.nat ? { nationality: f.nat } : {},
+      f.gov ? { governorate: { in: vals(f.gov) } } : {},
+      f.nat ? { nationality: { in: vals(f.nat) } } : {},
       f.data === "missing" ? missingCase : f.data === "ok" ? { NOT: missingCase } : {},
       hasLineFilter ? { decisions: { some: { lines: { some: lineWhere } } } } : {},
     ],

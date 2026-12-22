@@ -8,10 +8,12 @@ import { userNames } from "@/lib/users";
 import { DEC_STATUS_LABELS, RENEWAL_LABELS } from "@/lib/constants";
 import { addMonths, currentMonth, fmtMonth, toIdx } from "@/lib/months";
 import { fmtDate, money } from "@/lib/format";
+import { vals } from "@/lib/multi";
 import { one, type SP } from "@/lib/page";
 import { stopDecisions } from "@/actions/decisions";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
 import { AutoSubmitSelect } from "@/components/client";
+import { MultiSelect } from "@/components/MultiSelect";
 import { ActionForm, Submit } from "@/components/forms";
 import { Icon } from "@/components/icons";
 import { CasesTabs } from "@/components/CasesTabs";
@@ -24,8 +26,8 @@ export default async function DecisionsPage({ searchParams }: { searchParams: SP
   const st = await getSettings();
   const where: Prisma.DecisionWhereInput = {
     ...(q ? { OR: [{ caseCode: { contains: q } }, { no: { contains: q } }, { case: { name: { contains: q, mode: "insensitive" } } }] } : {}),
-    ...(status === "ended" ? { OR: [{ status: "ended" }, { status: "active", lines: { every: { endMonth: { lt: cm } } } }] } : status === "active" ? { status: "active", lines: { some: { endMonth: { gte: cm } } } } : status ? { status: status as any } : {}),
-    ...(svc ? { lines: { some: { serviceId: svc } } } : {}),
+    ...(vals(status).length ? { AND: [{ OR: vals(status).map((st): Prisma.DecisionWhereInput => st === "ended" ? { OR: [{ status: "ended" }, { status: "active", lines: { every: { endMonth: { lt: cm } } } }] } : st === "active" ? { status: "active", lines: { some: { endMonth: { gte: cm } } } } : { status: st as any }) }] } : {}),
+    ...(svc ? { lines: { some: { serviceId: { in: vals(svc) } } } } : {}),
     ...(donation === "1" ? { needsDonation: true } : {}),
   };
   const [rows, services, names] = await Promise.all([
@@ -40,8 +42,8 @@ export default async function DecisionsPage({ searchParams }: { searchParams: SP
       <CasesTabs current="decisions" />
       <form className="toolbar">
         <label className="field grow"><span>بحث</span><input type="search" name="q" defaultValue={q} placeholder="كود، اسم، رقم قرار" /></label>
-        <label className="field"><span>حالة القرار</span><AutoSubmitSelect name="status" defaultValue={status}><option value="">الكل</option>{Object.entries(DEC_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</AutoSubmitSelect></label>
-        <label className="field"><span>الخدمة</span><AutoSubmitSelect name="svc" defaultValue={svc}><option value="">الكل</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</AutoSubmitSelect></label>
+        <div className="field"><span>حالة القرار</span><MultiSelect name="status" defaultValue={status}><option value="">الكل</option>{Object.entries(DEC_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</MultiSelect></div>
+        <div className="field"><span>الخدمة</span><MultiSelect name="svc" defaultValue={svc}><option value="">الكل</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</MultiSelect></div>
         <label className="field"><span>التمويل</span><AutoSubmitSelect name="donation" defaultValue={donation}><option value="">الكل</option><option value="1">تحتاج لتبرع</option></AutoSubmitSelect></label>
         <button className="btn secondary auto">بحث</button>
       </form>

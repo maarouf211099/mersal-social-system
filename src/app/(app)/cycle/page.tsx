@@ -10,10 +10,12 @@ import { resExpMatcher, RES_EXP_OPTIONS } from "@/lib/residency";
 import { addMonths, fmtMonth, todayISO } from "@/lib/months";
 import { fmtTs, money } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
+import { vals } from "@/lib/multi";
 import { cycleBulk, generateMonth } from "@/actions/cycle";
 import { Badge, PageHead, StageBadge, Table } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { CopyCode, AutoSubmitSelect, MonthSelect, SelectAll } from "@/components/client";
+import { MultiSelect } from "@/components/MultiSelect";
 import { ActionForm, Submit } from "@/components/forms";
 import { Steps } from "@/components/Steps";
 import { CycleActions } from "@/components/CycleActions";
@@ -49,7 +51,7 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
   const resExpired = all.filter((e) => isExpired(e.case.residencyExpiry)).length;
   const resSoon = all.filter((e) => isSoon(e.case.residencyExpiry)).length;
   const exportHref = (extra: Record<string, string | undefined>) => `/api/export/cycle${qs({ ...base, stage: stage || undefined, ...extra, format: "xlsx" })}`;
-  const svcName = services.find((s) => s.id === svc)?.name;
+  const svcName = vals(svc).map((id) => services.find((s) => s.id === id)?.name).filter(Boolean).join(" + ") || undefined;
   const canEditMonth = can(u, "confirm");
   return (
     <>
@@ -64,10 +66,10 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
       </div>
       <form className="toolbar">
         <input type="hidden" name="m" value={m} /><input type="hidden" name="kind" value={kind} />{stage && <input type="hidden" name="stage" value={stage} />}
-        <label className="field" style={{ minWidth: 220 }}><span>الخدمة</span><AutoSubmitSelect name="svc" defaultValue={svc}><option value="">كل خدمات النوع</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</AutoSubmitSelect></label>
-        <label className="field"><span>متابعة الشهر اللي فات</span><AutoSubmitSelect name="prev" defaultValue={prev}><option value="">الكل</option>{PREV_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AutoSubmitSelect></label>
-        <label className="field"><span>موقف الإقامة</span><AutoSubmitSelect name="res" defaultValue={res}><option value="">الكل</option>{RESIDENCY.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجل</option></AutoSubmitSelect></label>
-        <label className="field"><span>طريقة الاستلام</span><AutoSubmitSelect name="recv" defaultValue={recv}><option value="">الكل</option>{RECV_METHODS.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجلة</option></AutoSubmitSelect></label>
+        <div className="field" style={{ minWidth: 220 }}><span>الخدمة</span><MultiSelect name="svc" defaultValue={svc}><option value="">كل خدمات النوع</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</MultiSelect></div>
+        <div className="field"><span>متابعة الشهر اللي فات</span><MultiSelect name="prev" defaultValue={prev}><option value="">الكل</option>{PREV_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</MultiSelect></div>
+        <div className="field"><span>موقف الإقامة</span><MultiSelect name="res" defaultValue={res}><option value="">الكل</option>{RESIDENCY.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجل</option></MultiSelect></div>
+        <div className="field"><span>طريقة الاستلام</span><MultiSelect name="recv" defaultValue={recv}><option value="">الكل</option>{RECV_METHODS.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجلة</option></MultiSelect></div>
         <label className="field"><span>انتهاء الإقامة</span><AutoSubmitSelect name="resexp" defaultValue={resexp}><option value="">الكل</option>{RES_EXP_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>بيانات الاستلام</span><AutoSubmitSelect name="data" defaultValue={data}><option value="">الكل</option><option value="missing">ناقصة</option><option value="ok">مكتملة</option></AutoSubmitSelect></label>
         <label className="field grow"><span>بحث</span><input type="search" name="q" defaultValue={q} placeholder="كود، اسم، هاتف، رقم قومي" /></label>

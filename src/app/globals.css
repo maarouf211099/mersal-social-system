@@ -620,3 +620,25 @@ tr:hover .copy-code { opacity: .9; }
 /* عدّاد المتابعة */
 .follow-count { margin: 4px 2px 10px; font-size: 15px; }
 .follow-count b { font-size: 20px; color: var(--accent-text); margin-inline-end: 4px; }
+
+/* ☑️ فلتر باختيار متعدد (MultiSelect) — شكله زي الـselect */
+.msel { position: relative; min-width: 0; }
+.msel > summary { list-style: none; display: flex; align-items: center; gap: 6px; font-size: 13.5px; min-height: 38px; padding: 7px 11px; padding-inline-end: 30px; cursor: pointer;
+  border: 1px solid var(--line-2); border-radius: 10px; color: var(--text); white-space: nowrap;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23687785' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat left 10px center / 15px; }
+.msel > summary::-webkit-details-marker { display: none; }
+.msel > summary:hover { border-color: #b8c2cb; }
+.msel[open] > summary { border-color: var(--brand); box-shadow: var(--ring); }
+.msel.on > summary { border-color: var(--brand); background-color: var(--brand-50, var(--surface)); }
+.msel-txt { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.msel-n { font-size: 11px; min-width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 9px; background: var(--brand); color: #fff; padding: 0 5px; }
+.msel-pop { position: absolute; z-index: 40; inset-inline-start: 0; top: calc(100% + 4px); min-width: max(100%, 240px); max-width: min(360px, 90vw);
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.msel-q { min-height: 32px !important; padding: 5px 9px !important; }
+.msel-list { max-height: 280px; overflow: auto; display: flex; flex-direction: column; }
+.msel-opt { display: flex; align-items: center; gap: 8px; padding: 6px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.msel-opt:hover { background: var(--surface-2, #f4f6f8); }
+.msel-opt input { width: 16px; height: 16px; min-height: 0; flex: none; }
+.msel-foot { display: flex; gap: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
+/* القايمة المفتوحة فوق الجدول والكروت اللي بعدها (الكروت ليها حركة بتعمل طبقة لوحدها) */
+.toolbar:has(.msel[open]), form:has(.msel[open]), .card:has(.msel[open]) { position: relative; z-index: 45; }

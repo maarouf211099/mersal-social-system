@@ -1,4 +1,5 @@
 import "server-only";
+import { vals } from "./multi";
 import { prisma } from "./prisma";
 import { getSettings } from "./settings";
 import { lastMonths, metrics, staffStats, type Filter } from "./metrics";
@@ -45,7 +46,8 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
   if (kind === "cycle") {
     const kindKey = extra.kind || "financial";
     const batch = extra.batch ? await prisma.paymentBatch.findUnique({ where: { id: extra.batch } }) : null;
-    const svc = extra.svc ? await prisma.service.findUnique({ where: { id: extra.svc } }) : null;
+    const svcNames = extra.svc ? (await prisma.service.findMany({ where: { id: { in: vals(extra.svc) } }, select: { name: true } })).map((x) => x.name).join(" + ") : "";
+    const svc = svcNames ? { name: svcNames } : null;
     const { list: light, prevOf, followDays } = await cycleList({ m, kind: kindKey, svc: extra.svc, stage: extra.stage, q: extra.q, batch: extra.batch, data: extra.data, res: extra.res, recv: extra.recv, resexp: extra.resexp, deferred: extra.deferred, prev: extra.prev });
     const list = await fullOf(light, followDays);
     const codes = await batchCodes(list.map((e) => e.batchId));

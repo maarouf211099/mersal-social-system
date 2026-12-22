@@ -8,6 +8,7 @@ import { fmtTs } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { CaseLink, PageHead, Table } from "@/components/ui";
 import { AutoSubmitSelect, MonthSelect } from "@/components/client";
+import { MultiSelect } from "@/components/MultiSelect";
 import { Icon } from "@/components/icons";
 
 const TRIES: [string, string][] = [["0", "ولا محاولة"], ["1", "محاولة واحدة"], ["2", "محاولتين"], ["3", "3 محاولات أو أكتر"], ["any", "أي محاولة (1 أو أكتر)"]];
@@ -36,12 +37,12 @@ export default async function DataPage({ searchParams }: { searchParams: SP }) {
       </div>
       <form className="toolbar">
         <input type="hidden" name="m" value={m} /><input type="hidden" name="view" value={view} />
-        <label className="field"><span>المسؤول</span>
-          <AutoSubmitSelect name="who" defaultValue={who}><option value="">الكل</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="_none">غير مسندة</option></AutoSubmitSelect>
-        </label>
-        <label className="field"><span>الخدمة</span>
-          <AutoSubmitSelect name="svc" defaultValue={svc}><option value="">كل الخدمات</option>{svcs.map((x) => <option key={x} value={x}>{x}</option>)}</AutoSubmitSelect>
-        </label>
+        <div className="field"><span>المسؤول</span>
+          <MultiSelect name="who" defaultValue={who}><option value="">الكل</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="_none">غير مسندة</option></MultiSelect>
+        </div>
+        <div className="field"><span>الخدمة</span>
+          <MultiSelect name="svc" defaultValue={svc}><option value="">كل الخدمات</option>{svcs.map((x) => <option key={x} value={x}>{x}</option>)}</MultiSelect>
+        </div>
         <label className="field"><span>محاولات الاتصال</span>
           <AutoSubmitSelect name="tries" defaultValue={tries}><option value="">الكل</option>{TRIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AutoSubmitSelect>
         </label>

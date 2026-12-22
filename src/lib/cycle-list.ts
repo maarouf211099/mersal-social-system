@@ -1,4 +1,5 @@
 import "server-only";
+import { inVals, vals } from "./multi";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { loadEnts, type Ent, type PrevEnt } from "./entitlements";
@@ -44,7 +45,7 @@ export async function cycleList(f: CycleFilter) {
   const st = await getSettings();
   const where: Prisma.EntitlementWhereInput = f.batch
     ? { batchId: f.batch }
-    : { AND: [monthWithDeferred(f.m), { line: { service: { kind: f.kind as any, ...(f.svc ? { id: f.svc } : {}) } } }] };
+    : { AND: [monthWithDeferred(f.m), { line: { service: { kind: f.kind as any, ...(f.svc ? { id: { in: vals(f.svc) } } : {}) } } }] };
   const loaded = await loadLight(where, st.followDays);
   // اللي اتأجل من الشهر ده بيطلع من دفعته (ويظهر في الشهر اللي بعده «مؤجل») — إلا لو طالبين نشوفه
   const isDeferredOut = (e: LightEnt) => !f.batch && e.month === f.m && !!e.deferredAt && !e.sentAt && !e.stoppedAt;
@@ -55,11 +56,11 @@ export async function cycleList(f: CycleFilter) {
   const q = (f.q ?? "").trim();
   const resOk = resExpMatcher(f.resexp ?? "");
   const list = all.filter((e) =>
-    (!f.prev || prevGroup(prevOf.get(e.id)) === f.prev) &&
+    inVals(f.prev, prevGroup(prevOf.get(e.id))) &&
     (!f.stage || e.stage === f.stage)
     && (!f.data || (f.data === "missing" ? e.missing.length > 0 : e.missing.length === 0))
-    && (!f.res || (f.res === "_none" ? !e.case.residencyStatus : e.case.residencyStatus === f.res))
-    && (!f.recv || (f.recv === "_none" ? !e.case.recvMethod : e.case.recvMethod === f.recv))
+    && inVals(f.res, e.case.residencyStatus || "_none")
+    && inVals(f.recv, e.case.recvMethod || "_none")
     && resOk(e.case.residencyExpiry)
     && (!q || e.caseCode.includes(q) || e.case.name.includes(q) || e.case.phone.includes(q) || e.case.recvIdNo.includes(q)));
   return { all, list, deferredOut: deferredOut.length, prevOf, followDays: st.followDays };

@@ -1,4 +1,5 @@
 import "server-only";
+import { inVals, vals } from "./multi";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { loadEnts, type Ent } from "./entitlements";
@@ -53,8 +54,8 @@ export async function dataList(m: string): Promise<DataRow[]> {
 export function dataFilter(rows: DataRow[], f: { who?: string; svc?: string; tries?: string; q?: string; view?: string }) {
   const q = (f.q ?? "").trim();
   return rows.filter((r) =>
-    (!f.who || (f.who === "_none" ? !r.assignee : r.assignee === f.who)) &&
-    (!f.svc || r.ents.some((e) => e.serviceName === f.svc)) &&
+    inVals(f.who, r.assignee || "_none") &&
+    (!f.svc || r.ents.some((e) => vals(f.svc).includes(e.serviceName))) &&
     (!f.tries || (f.tries === "any" ? r.tries >= 1 : f.tries === "3" ? r.tries >= 3 : r.tries === Number(f.tries))) &&
     (!q || r.code.includes(q) || r.name.includes(q) || r.phone.includes(q)) &&
     (!f.view || f.view === "all" || (f.view === "noans" ? r.tries >= 3 : r.stage === f.view && r.tries < 3)));

@@ -12,6 +12,8 @@ import { followCall } from "@/actions/cycle";
 import { Badge, CaseLink, PageHead, Seg, StageBadge, Table } from "@/components/ui";
 import { addMonths, fmtMonth } from "@/lib/months";
 import { AutoSubmitSelect, MonthSelect } from "@/components/client";
+import { MultiSelect } from "@/components/MultiSelect";
+import { inVals, vals } from "@/lib/multi";
 import { ActionForm, Submit } from "@/components/forms";
 import { PAY_RESULTS, bestRow } from "@/lib/pay-reports";
 import { loadPayIndex } from "@/lib/pay-reports-db";
@@ -54,18 +56,18 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
   const pass = (e: Ent, skip: string) => {
     if (skip !== "stage") {
       // فلتر الموقف بيدوّر في الكل (مثلاً «تم الرد ولم يتم الصرف» عشان معاودة الاتصال)
-      if (stage) { if (e.stage !== stage) return false; }
+      if (stage) { if (!inVals(stage, e.stage)) return false; }
       else {
         if (view === "open" && (e.followDone || e.stage === "stop" || e.stage === "refund")) return false;
         if (view === "done" && !e.followDone) return false;
         if (view === "noans" && e.stage !== "noans") return false;
       }
     }
-    if (skip !== "res" && res && resultOf(e) !== res) return false;
-    if (skip !== "att" && att && attemptsOf(e) !== att) return false;
-    if (skip !== "rep" && rep && repOf(e) !== rep) return false;
-    if (method && (method === "_none" ? e.case.recvMethod : e.case.recvMethod !== method)) return false;
-    if (who && (who === "_none" ? ownerOf.get(e.id) : ownerOf.get(e.id) !== who)) return false;
+    if (skip !== "res" && !inVals(res, resultOf(e))) return false;
+    if (skip !== "att" && !inVals(att, attemptsOf(e))) return false;
+    if (skip !== "rep" && !inVals(rep, repOf(e))) return false;
+    if (!inVals(method, e.case.recvMethod || "_none")) return false;
+    if (!inVals(who, ownerOf.get(e.id) || "_none")) return false;
     return !q || e.caseCode.includes(q) || e.case.name.includes(q) || e.case.phone.includes(q);
   };
   const countBy = (skip: string, key: (e: Ent) => string) => {
@@ -87,40 +89,40 @@ export default async function FollowPage({ searchParams }: { searchParams: SP })
       </div>
       <form className="toolbar filters">
         <input type="hidden" name="m" value={m} /><input type="hidden" name="view" value={view} />
-        <label className="field"><span>الموقف</span>
-          <AutoSubmitSelect name="stage" defaultValue={stage}>
+        <div className="field"><span>الموقف</span>
+          <MultiSelect name="stage" defaultValue={stage}>
             <option value="">كل المواقف</option>
             {FOLLOW_STAGES.map(([k, l]) => <option key={k} value={k}>{l} ({stageCount.get(k) ?? 0})</option>)}
-          </AutoSubmitSelect>
-        </label>
-        <label className="field"><span>نتيجة الاتصال</span>
-          <AutoSubmitSelect name="res" defaultValue={res}>
+          </MultiSelect>
+        </div>
+        <div className="field"><span>نتيجة الاتصال</span>
+          <MultiSelect name="res" defaultValue={res}>
             <option value="">الكل</option>
             {RESULTS.map(([k, l]) => <option key={k} value={k}>{l} ({resCount.get(k) ?? 0})</option>)}
-          </AutoSubmitSelect>
-        </label>
-        <label className="field"><span>عدد المحاولات</span>
-          <AutoSubmitSelect name="att" defaultValue={att}>
+          </MultiSelect>
+        </div>
+        <div className="field"><span>عدد المحاولات</span>
+          <MultiSelect name="att" defaultValue={att}>
             <option value="">الكل</option>
             {ATTEMPTS.map(([k, l]) => <option key={k} value={k}>{l} ({attCount.get(k) ?? 0})</option>)}
-          </AutoSubmitSelect>
-        </label>
-        <label className="field"><span>تقرير الصرف</span>
-          <AutoSubmitSelect name="rep" defaultValue={rep}>
+          </MultiSelect>
+        </div>
+        <div className="field"><span>تقرير الصرف</span>
+          <MultiSelect name="rep" defaultValue={rep}>
             <option value="">الكل</option>
             {[["paid", "تم الصرف حسب التقرير"], ["notpaid", "لم يتم الصرف حسب التقرير"], ["other", "موقف تاني في التقرير"], ["none", "مش في التقرير"]].map(([k, l]) => <option key={k} value={k}>{l} ({repCount.get(k) ?? 0})</option>)}
-          </AutoSubmitSelect>
-        </label>
-        <label className="field"><span>طريقة الصرف</span>
-          <AutoSubmitSelect name="method" defaultValue={method}><option value="">الكل</option>{methods.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجلة</option></AutoSubmitSelect>
-        </label>
-        <label className="field"><span>المسؤول</span>
-          <AutoSubmitSelect name="who" defaultValue={who}><option value="">الكل</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="_none">غير مسندة</option></AutoSubmitSelect>
-        </label>
+          </MultiSelect>
+        </div>
+        <div className="field"><span>طريقة الصرف</span>
+          <MultiSelect name="method" defaultValue={method}><option value="">الكل</option>{methods.map((x) => <option key={x}>{x}</option>)}<option value="_none">غير مسجلة</option></MultiSelect>
+        </div>
+        <div className="field"><span>المسؤول</span>
+          <MultiSelect name="who" defaultValue={who}><option value="">الكل</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="_none">غير مسندة</option></MultiSelect>
+        </div>
         <label className="field grow"><span>بحث</span><input type="search" name="q" defaultValue={q} placeholder="كود، اسم، هاتف" /></label>
         <div className="auto inline"><button className="btn secondary">بحث</button>{filtered && <Link className="btn ghost" href={`/follow${qs({ m, view })}`}>مسح</Link>}</div>
       </form>
-      {stage === "notpaid" && <div className="alert warn"><span>دول اللي ردوا وقالوا لسه ما صرفوش. كلّمهم تاني: لو صرفوا اضغط «اتصرف بعد المعاودة» والحالة تتقفل للشهر.</span></div>}
+      {vals(stage).includes("notpaid") && <div className="alert warn"><span>دول اللي ردوا وقالوا لسه ما صرفوش. كلّمهم تاني: لو صرفوا اضغط «اتصرف بعد المعاودة» والحالة تتقفل للشهر.</span></div>}
       <div className="follow-count"><b className="num">{list.length}</b> {filtered ? "نتيجة بالفلاتر دي" : "متابعة في العرض ده"}{filtered && <span className="muted"> · من {base.length} متابعة في الشهر</span>}</div>
       <div className="card">
         <Table wide heads={["الحالة", "الخدمة", "طريقة الصرف", "المسؤول", "المحاولات", "الموقف", "تسجيل نتيجة الاتصال"]} empty="لا توجد متابعات في هذا العرض.">

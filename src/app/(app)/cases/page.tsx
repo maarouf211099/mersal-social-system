@@ -11,6 +11,7 @@ import { caseInclude, caseWhere, inOrder, lineStatus, NONE, orderedCaseCodes, pa
 import { one, qs, type SP } from "@/lib/page";
 import { Badge, PageHead } from "@/components/ui";
 import { AutoSubmitSelect, SelectAll } from "@/components/client";
+import { MultiSelect } from "@/components/MultiSelect";
 import { ActionForm, Submit } from "@/components/forms";
 import { stopDecisions } from "@/actions/decisions";
 import { Icon } from "@/components/icons";
@@ -53,14 +54,14 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
         <label className="field"><span>نهاية القرار</span><AutoSubmitSelect name="end" defaultValue={end}><option value="">الكل</option>{months.map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}</AutoSubmitSelect></label>
         <label className="field"><span>تاريخ القرار من</span><input type="date" name="from" defaultValue={from} /></label>
         <label className="field"><span>تاريخ القرار إلى</span><input type="date" name="to" defaultValue={to} /></label>
-        <label className="field"><span>حالة القرار</span><AutoSubmitSelect name="status" defaultValue={status}><option value="">الكل</option>{Object.entries(DEC_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</AutoSubmitSelect></label>
-        <label className="field"><span>الخدمة</span><AutoSubmitSelect name="svc" defaultValue={svc}><option value="">الكل</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</AutoSubmitSelect></label>
-        <label className="field"><span>موقف الإقامة</span><AutoSubmitSelect name="res" defaultValue={res}><option value="">الكل</option>{RESIDENCY.map((x) => <option key={x}>{x}</option>)}<option value={NONE}>غير مسجل</option></AutoSubmitSelect></label>
+        <div className="field"><span>حالة القرار</span><MultiSelect name="status" defaultValue={status}><option value="">الكل</option>{Object.entries(DEC_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</MultiSelect></div>
+        <div className="field"><span>الخدمة</span><MultiSelect name="svc" defaultValue={svc}><option value="">الكل</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</MultiSelect></div>
+        <div className="field"><span>موقف الإقامة</span><MultiSelect name="res" defaultValue={res}><option value="">الكل</option>{RESIDENCY.map((x) => <option key={x}>{x}</option>)}<option value={NONE}>غير مسجل</option></MultiSelect></div>
         <label className="field"><span>انتهاء الإقامة</span><AutoSubmitSelect name="resexp" defaultValue={resexp}><option value="">الكل</option>{RES_EXP_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</AutoSubmitSelect></label>
-        <label className="field"><span>طريقة الاستلام</span><AutoSubmitSelect name="recv" defaultValue={recv}><option value="">الكل</option>{RECV_METHODS.map((x) => <option key={x}>{x}</option>)}<option value={NONE}>غير مسجلة</option></AutoSubmitSelect></label>
+        <div className="field"><span>طريقة الاستلام</span><MultiSelect name="recv" defaultValue={recv}><option value="">الكل</option>{RECV_METHODS.map((x) => <option key={x}>{x}</option>)}<option value={NONE}>غير مسجلة</option></MultiSelect></div>
         <label className="field"><span>بيانات الاستلام</span><AutoSubmitSelect name="data" defaultValue={data}><option value="">الكل</option><option value="missing">ناقصة</option><option value="ok">مكتملة</option></AutoSubmitSelect></label>
-        <label className="field"><span>المحافظة</span><AutoSubmitSelect name="gov" defaultValue={gov}><option value="">الكل</option>{GOVS.map((g) => <option key={g}>{g}</option>)}</AutoSubmitSelect></label>
-        <label className="field"><span>الجنسية</span><AutoSubmitSelect name="nat" defaultValue={nat}><option value="">الكل</option>{NATS.map((g) => <option key={g}>{g}</option>)}</AutoSubmitSelect></label>
+        <div className="field"><span>المحافظة</span><MultiSelect name="gov" defaultValue={gov}><option value="">الكل</option>{GOVS.map((g) => <option key={g}>{g}</option>)}</MultiSelect></div>
+        <div className="field"><span>الجنسية</span><MultiSelect name="nat" defaultValue={nat}><option value="">الكل</option>{NATS.map((g) => <option key={g}>{g}</option>)}</MultiSelect></div>
         <label className="field"><span>الترتيب</span><AutoSubmitSelect name="sort" defaultValue={sort}><option value="">تاريخ القرار: الأقدم الأول</option><option value="new">آخر قرار اتسجل فوق</option></AutoSubmitSelect></label>
         <label className="field"><span>التمويل</span><AutoSubmitSelect name="donation" defaultValue={donation}><option value="">الكل</option><option value="1">تحتاج لتبرع</option></AutoSubmitSelect></label>
         <div className="auto inline">
