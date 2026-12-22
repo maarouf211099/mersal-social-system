@@ -4,6 +4,11 @@ name: فحص قرارات اللجنة
 # مابيطبعش أسماء ولا أكواد حالات.
 on:
   workflow_dispatch:
+    inputs:
+      codes:
+        description: "أكواد حالات تتفحص في مرسال الأونلاين (اختياري، بفواصل)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -13,6 +18,8 @@ jobs:
     runs-on: [self-hosted, mersal-social]
     env:
       DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'D:\apis\mersal-social' }}
+      CASES_DIR: ${{ vars.CASES_DIR || 'D:\apis\case-system-app\case-system-app' }}
+      CHECK_CODES: ${{ inputs.codes }}
       RUNNER_TRACKING_ID: ""
     steps:
       - uses: actions/checkout@v4
@@ -20,3 +27,6 @@ jobs:
       - run: npx prisma generate
       - name: الفحص
         run: node scripts/committee-check.mjs
+      - name: فحص مرسال الأونلاين
+        continue-on-error: true
+        run: node scripts/committee-source-check.mjs

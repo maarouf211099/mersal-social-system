@@ -40,7 +40,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: node --check scripts/setup-server.mjs && node --check scripts/deploy.mjs && node --check scripts/backup.mjs && node --check scripts/link-cases.mjs&& node --check scripts/link-cases.mjs node --check scripts/link-cases.mjs && node --check scripts/committee-check.mjs
+      - run: node --check scripts/setup-server.mjs && node --check scripts/deploy.mjs && node --check scripts/backup.mjs && node --check scripts/link-cases.mjs&& node --check scripts/link-cases.mjs node --check scripts/link-cases.mjs && node --check scripts/committee-check.mjs && node --check scripts/committee-source-check.mjs
 
   deploy:
     # النشر بس من main بعد ما الـ CI ينجح — عمره ما بيشتغل على pull request
