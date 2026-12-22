@@ -10,6 +10,7 @@ import { getSettings } from "@/lib/settings";
 import { can } from "@/lib/perms";
 import { storeUpload } from "@/lib/files";
 import { orderedTaskIds, taskViewWhere } from "@/lib/tasks-view";
+import { undoOp } from "@/lib/undo-op";
 
 export async function createTask(_p: State, f: FormData): Promise<State> {
   return run("task", async (u) => {
@@ -159,5 +160,21 @@ export async function returnOperation(_p: State, f: FormData): Promise<State> {
     const o = await prisma.operation.update({ where: { id }, data: { returnedCount: { increment: 1 }, returnNote: note, status: "in_progress" } });
     await prisma.auditLog.create({ data: { userId: u.id, action: "operation_returned", target: o.caseCode || o.dept, meta: { type: o.type, note, to: o.userId } } });
     return "أُرجعت العملية للتصحيح.";
+  });
+}
+
+/** ↩️ تراجع كامل: الحالة / الاستحقاق يرجعوا زي ما كانوا والعملية تتشال كأنها ماتعملتش (للأنواع اللي ينفع فيها) */
+export async function undoOperation(_p: State, f: FormData): Promise<State> {
+  return run("return", async (u) => {
+    const id = str(f, "id"), note = str(f, "note");
+    const o = await prisma.operation.findUnique({ where: { id } });
+    if (!o) fail("العملية مش موجودة (يمكن اتراجع عنها قبل كده).");
+    let msg = "";
+    await prisma.$transaction(async (tx) => {
+      msg = await undoOp(tx, o!);
+      await tx.operation.delete({ where: { id: o!.id } });
+      await logAudit(tx, u.id, "op_undone", o!.caseCode || o!.dept || o!.type, { note, op: { type: o!.type, caseCode: o!.caseCode, dept: o!.dept, result: o!.result, notes: o!.notes, ref: o!.ref, count: o!.count, userId: o!.userId, date: o!.date, createdAt: o!.createdAt }, done: msg });
+    }, { timeout: 30_000 });
+    return `تم التراجع عن «${o!.type}»: ${msg}`;
   });
 }

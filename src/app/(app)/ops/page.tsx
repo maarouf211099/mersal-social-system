@@ -7,10 +7,11 @@ import { userNames } from "@/lib/users";
 import { OP_STATUS_LABELS, TEAMS } from "@/lib/constants";
 import { fmtDate, fmtTs } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
-import { createOperation, returnOperation, setOperationStatus } from "@/actions/tasks";
+import { createOperation, returnOperation, setOperationStatus, undoOperation } from "@/actions/tasks";
+import { undoable } from "@/lib/undo-op";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
 import { AutoSubmitSelect, MonthSelect } from "@/components/client";
-import { ActionForm, Submit } from "@/components/forms";
+import { ActionForm, ConfirmSubmit, Submit } from "@/components/forms";
 import { Icon } from "@/components/icons";
 import { ACCEPT } from "@/lib/files";
 import { getSettings } from "@/lib/settings";
@@ -93,6 +94,13 @@ export default async function OpsPage({ searchParams }: { searchParams: SP }) {
                 {can(u, "return") && o.status === "done" && (
                   <details><summary className="muted" style={{ cursor: "pointer" }}>إرجاع</summary>
                     <ActionForm action={returnOperation} className="inline" feedbackTop={false}><input type="hidden" name="id" value={o.id} /><input name="note" placeholder="السبب" required style={{ width: 140 }} /><Submit className="btn danger small" pendingText="…">إرجاع</Submit></ActionForm>
+                    {undoable(o) && (
+                      <ActionForm action={undoOperation} className="inline" feedbackTop={false}>
+                        <input type="hidden" name="id" value={o.id} /><input name="note" placeholder="سبب التراجع (اختياري)" style={{ width: 160 }} />
+                        <ConfirmSubmit className="btn secondary small" confirmText={`تراجع كامل عن «${o.type}»؟ الحالة هترجع زي ما كانت قبلها والعملية هتتشال من السجل.`}>↩️ تراجع كامل (كأنها ماتعملتش)</ConfirmSubmit>
+                      </ActionForm>
+                    )}
+                    {!undoable(o) && o.auto && <span className="cell-sub muted">«إرجاع» بيفتح العملية بس؛ التراجع الكامل مش متاح للنوع ده.</span>}
                   </details>
                 )}
               </td>
