@@ -39,7 +39,7 @@ export function MultiSelect({ name, defaultValue = "", children, className }: { 
         {opts.length > 8 && <input className="msel-q" placeholder="بحث…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />}
         <div className="msel-list">
           {shown.map((o) => (
-            <label key={o.value} className="msel-opt"><input type="checkbox" checked={sel.includes(o.value)} onChange={() => toggle(o.value)} /> <span>{o.label}</span></label>
+            <label key={o.value} className="msel-opt"><input type="checkbox" value={o.value} checked={sel.includes(o.value)} onChange={() => toggle(o.value)} /> <span>{o.label}</span></label>
           ))}
           {!shown.length && <span className="muted">مفيش نتايج</span>}
         </div>

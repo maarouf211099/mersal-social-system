@@ -1,5 +1,5 @@
 import "server-only";
-import type { CommitteeDecision, CommitteeStatus, Prisma } from "@prisma/client";
+import { Prisma, type CommitteeDecision, type CommitteeStatus } from "@prisma/client";
 import { prisma } from "./prisma";
 import { logAudit } from "./ops";
 import { addMonths, suggestStart, todayISO } from "./months";
@@ -13,6 +13,8 @@ export type CLine = { service: string; action: "grant" | "exclude"; amount: numb
 export type CItem = {
   decision_id: number; case_code: string; case_name: string; decision_date: string | null; committee_type: string; general_status: string;
   decision_text: string; social_lines: CLine[]; deleted: boolean; version: string;
+  /** نوع الخدمة فيه «اجتماع» (بيرجع لما نبعت social_from) */
+  social?: boolean;
 };
 export const STATUS_LABELS: Record<CommitteeStatus, string> = {
   pending: "في انتظار التأكيد", correction: "طلب تصحيح للجنة", confirmed: "اتأكد", source_changed: "اتعدّل في المصدر", cancelled: "اتلغى في المصدر",
@@ -20,7 +22,14 @@ export const STATUS_LABELS: Record<CommitteeStatus, string> = {
 const SYNC_KEY = "committee_sync";
 const LOCK_KEY = "committee_sync_lock";
 const EVERY_MS = 60 * 60 * 1000;
-type SyncState = { since?: string | null; afterId?: number; lastRunAt?: string; lastOkAt?: string; lastError?: string; lastNew?: number; lastChanged?: number };
+type SyncState = { since?: string | null; afterId?: number; lastRunAt?: string; lastOkAt?: string; lastError?: string; lastNew?: number; lastChanged?: number; noLinesFrom?: string };
+
+/** القرارات الاجتماعية اللي جت من غير سطور خدمات بتتسحب من التاريخ ده (والفريق بيختار الخدمات هنا).
+ *  COMMITTEE_NOLINES_FROM=YYYY-MM-DD في .env يغيّره، و«off» يقفله (يرجع للقرارات اللي ليها سطور بس) */
+export const noLinesFrom = () => {
+  const v = String(process.env.COMMITTEE_NOLINES_FROM ?? "2026-12-01").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+};
 
 export const linkConfigured = () => !!(process.env.CASES_API_URL && String(process.env.CASES_LINK_SECRET ?? "").length >= 16);
 
@@ -32,6 +41,12 @@ export function cleanLines(raw: unknown): CLine[] {
     amount: num(l.amount), qty: num(l.qty), months: num(l.months), note: String(l.note ?? "").trim(),
   })).filter((l) => l.service);
 }
+/** عدد سطور «اختيار الخدمات» في القرار اللي جه من غير سطور */
+export const LOCAL_ROWS = 8;
+/** الخدمات اللي هتتنفذ: سطور اللجنة، ولو فاضية ← اللي الفريق اختاره هنا */
+export const effLines = (cd: Pick<CommitteeDecision, "lines" | "localLines">) => { const src = cleanLines(cd.lines); return src.length ? src : cleanLines(cd.localLines); };
+/** قرار من غير سطور من اللجنة (الخدمات بتتختار هنا) */
+export const noSourceLines = (cd: Pick<CommitteeDecision, "lines">) => cleanLines(cd.lines).length === 0;
 export const lineText = (l: CLine) => `${l.action === "exclude" ? "⛔ استبعاد " : ""}${l.service}${l.amount != null ? ` · ${l.amount} ج` : ""}${l.qty != null ? ` · ${l.qty} قطعة` : ""}${l.months != null ? ` · ${l.months === 0 ? "مرة واحدة" : `${l.months} شهر`}` : ""}${l.note ? ` · ${l.note}` : ""}`;
 
 /** خانات اللجنة اللي لو اتغيّرت يبقى القرار «اتعدّل في المصدر» */
@@ -79,12 +94,13 @@ async function saveState(s: SyncState) {
   await prisma.setting.upsert({ where: { key: SYNC_KEY }, create: { key: SYNC_KEY, value: s as never }, update: { value: s as never } });
 }
 
-async function fetchPage(since: string | null | undefined, afterId: number) {
+async function fetchPage(since: string | null | undefined, afterId: number, socialFrom: string) {
   const base = String(process.env.CASES_API_URL ?? "").replace(/\/+$/, "");
   const u = new URL(base + "/api/audit/committee-decisions");
   if (since) u.searchParams.set("updated_since", since);
   if (afterId) u.searchParams.set("after_id", String(afterId));
   u.searchParams.set("limit", "200");
+  if (socialFrom) u.searchParams.set("social_from", socialFrom);
   const r = await fetch(u, { headers: { "x-integration-secret": String(process.env.CASES_LINK_SECRET ?? "") }, signal: AbortSignal.timeout(30_000), cache: "no-store" });
   const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; items?: CItem[]; has_more?: boolean; next?: { updated_since: string | null; after_id: number } } | null;
   if (!r.ok || !j?.ok) throw new Error(`مرسال الأونلاين رد ${r.status}: ${j?.error ?? "رد غير متوقع"}`);
@@ -92,12 +108,15 @@ async function fetchPage(since: string | null | undefined, afterId: number) {
 }
 
 /** نسخة جديدة من قرار — بتطبق قواعد الحالات. بترجع نوع اللي حصل */
-export async function applyItem(it: CItem, now = new Date()): Promise<"new" | "changed" | "same" | "skipped"> {
+export async function applyItem(it: CItem, now = new Date(), from = noLinesFrom()): Promise<"new" | "changed" | "same" | "skipped"> {
   const ref = Number(it.decision_id);
   if (!Number.isInteger(ref) || ref <= 0) return "skipped";
   const snap = snapOfItem(it);
   const version = String(it.version ?? "");
   const hasLines = snap.lines.length > 0 && !snap.deleted;
+  // قرار اجتماعي من غير سطور (من تاريخ البداية) ← بيتسحب «ناقص الخدمات» والفريق بيختار الخدمات
+  const needsLines = !hasLines && !snap.deleted && !!it.social && !!from && !!snap.decisionDate && snap.decisionDate >= from;
+  const keep = hasLines || needsLines;
   const data = {
     caseCode: snap.caseCode, caseName: snap.caseName, decisionDate: snap.decisionDate ? new Date(`${snap.decisionDate}T00:00:00Z`) : null,
     committeeType: snap.committeeType, generalStatus: snap.generalStatus, decisionText: snap.decisionText, lines: snap.lines as unknown as Prisma.InputJsonValue,
@@ -106,9 +125,9 @@ export async function applyItem(it: CItem, now = new Date()): Promise<"new" | "c
   return prisma.$transaction(async (tx) => {
     const cur = await tx.committeeDecision.findUnique({ where: { committeeRef: ref } });
     if (!cur) {
-      if (!hasLines || !snap.caseCode) return "skipped"; // اتمسح أو مالوش خدمات اجتماعية قبل ما نشوفه
+      if (!keep || !snap.caseCode) return "skipped"; // اتمسح أو مالوش خدمات اجتماعية قبل ما نشوفه
       await tx.committeeDecision.create({ data: { committeeRef: ref, ...data } });
-      await logAudit(tx, null, "committee_pulled", snap.caseCode, { ref, version, lines: snap.lines.map(lineText) });
+      await logAudit(tx, null, "committee_pulled", snap.caseCode, { ref, version, lines: snap.lines.map(lineText), noLines: needsLines || undefined });
       return "new";
     }
     if (cur.sourceVersion === version) return "same";
@@ -117,8 +136,10 @@ export async function applyItem(it: CItem, now = new Date()): Promise<"new" | "c
     const extra: Prisma.CommitteeDecisionUpdateInput = {};
     if (changed) {
       if (cur.status === "pending" || cur.status === "correction" || cur.status === "cancelled") {
-        status = hasLines ? "pending" : "cancelled";
-        if (cur.status === "correction" && hasLines) extra.correctionRequested = false; // اتعدّل في مرسال ← رجع للتأكيد
+        status = keep ? "pending" : "cancelled";
+        if (cur.status === "correction" && keep) extra.correctionRequested = false; // اتعدّل في مرسال ← رجع للتأكيد
+        // اللجنة كتبت الخدمات في مرسال ← هي اللي بتتنفذ (اللي الفريق اختاره هنا بيتشال)
+        if (hasLines && cur.localLines != null) { extra.localLines = Prisma.DbNull; extra.localLinesAt = null; extra.localLinesById = null; }
       } else {
         // اتأكد قبل كده: السيستم ما يغيّرش التنفيذ لوحده — بيعلّمه ويبلّغ المسؤول
         const back = cur.confirmedSnapshot ? sameSnap(cleanSnap(cur.confirmedSnapshot), snap) : false;
@@ -163,10 +184,14 @@ export async function syncCommittee(by: string | null = null): Promise<SyncState
     let nNew = 0, nChanged = 0;
     try {
       let since = st.since ?? null, afterId = st.afterId ?? 0;
+      // تاريخ «من غير سطور» اتغيّر (أو أول مرة) ← نسحب تاني من التاريخ ده (المسحوب قبل كده مابيتكررش: نفس الإصدار = «same»)
+      const from = noLinesFrom();
+      if (from && (st.noLinesFrom ?? "") !== from) { const back = `${from}T00:00:00`; if (!since || since > back) { since = back; afterId = 0; } }
+      out.noLinesFrom = from;
       for (let page = 0; page < 50; page++) {
-        const j = await fetchPage(since, afterId);
+        const j = await fetchPage(since, afterId, from);
         for (const it of j.items ?? []) {
-          const r = await applyItem(it);
+          const r = await applyItem(it, new Date(), from);
           if (r === "new") nNew++; else if (r === "changed") nChanged++;
         }
         if (j.next?.updated_since) { since = j.next.updated_since; afterId = j.next.after_id ?? 0; }

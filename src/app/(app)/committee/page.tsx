@@ -7,10 +7,11 @@ import { userNames } from "@/lib/users";
 import { fmtMonth } from "@/lib/months";
 import { fmtDate, fmtTs } from "@/lib/format";
 import { one, qs, type SP } from "@/lib/page";
-import { STATUS_LABELS, cleanLines, cycleInfo, daysSince, dueMonth, lineText, linkConfigured, maybeSync, syncState } from "@/lib/committee";
+import { STATUS_LABELS, cleanLines, effLines, noSourceLines, cycleInfo, daysSince, dueMonth, lineText, linkConfigured, maybeSync, syncState } from "@/lib/committee";
 import { syncNow } from "@/actions/committee";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
+import { AutoSubmitSelect } from "@/components/client";
 
 const TABS: { key: string; label: string; st: CommitteeStatus[] }[] = [
   { key: "pending", label: "في انتظار التأكيد", st: ["pending"] },
@@ -27,6 +28,7 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
   const sp = await searchParams;
   const tab = TABS.find((t) => t.key === one(sp.tab)) ?? TABS[0];
   const q = one(sp.q).trim();
+  const miss = one(sp.miss); // «ناقص الخدمات» بس / اللي ليه خدمات بس
   // راجعة من التأكيد: القرار اتسجل فين (والقديم بنفس الخدمة اتقفل ولا لأ)
   const doneId = one(sp.done);
   const done = doneId ? await prisma.committeeDecision.findUnique({ where: { id: doneId }, select: { committeeRef: true, caseCode: true, caseName: true, status: true, decisionId: true } }) : null;
@@ -47,9 +49,11 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
   const n = (s: CommitteeStatus[]) => counts.filter((c) => s.includes(c.status)).reduce((a, c) => a + c._count, 0);
   const cyc = cycleInfo();
   const open = tab.key === "pending" || tab.key === "correction";
+  const missingN = open ? rows.filter((r) => noSourceLines(r) && !cleanLines(r.localLines).length).length : 0;
+  const shown = miss === "1" ? rows.filter((r) => noSourceLines(r) && !cleanLines(r.localLines).length) : miss === "0" ? rows.filter((r) => effLines(r).length > 0) : rows;
   return (
     <>
-      <PageHead title="قرارات اللجنة" sub="بتتسحب لوحدها كل ساعة من مرسال الأونلاين (القرارات اللي فيها خدمات اجتماعية بس — من غير الطبي والمساهمة). خانات اللجنة للقراءة بس: إنتي بتكمّلي بيانات الاستلام والمسؤول وتأكّدي، ولو فيه غلط «طلب تصحيح للجنة».">
+      <PageHead title="قرارات اللجنة" sub="بتتسحب لوحدها كل ساعة من مرسال الأونلاين (القرارات اللي فيها خدمات اجتماعية، والقرارات الاجتماعية اللي جت من غير خدمات بتظهر «ناقص الخدمات» وتختاريها من نص القرار — من غير الطبي والمساهمة). خانات اللجنة للقراءة بس: إنتي بتكمّلي بيانات الاستلام والمسؤول وتأكّدي، ولو فيه غلط «طلب تصحيح للجنة».">
         {can(u, "decision") && (
           <ActionForm action={syncNow} className="inline">
             <Submit className="btn secondary small" pendingText="جارٍ السحب…">اسحب دلوقتي</Submit>
@@ -85,11 +89,12 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
         <form className="toolbar" action="/committee">
           <input type="hidden" name="tab" value={tab.key} />
           <label className="field grow"><span>بحث</span><input name="q" defaultValue={q} placeholder="كود الحالة / الاسم / رقم القرار في مرسال" /></label>
+          {open && <label className="field"><span>الخدمات</span><AutoSubmitSelect name="miss" defaultValue={miss}><option value="">الكل</option><option value="1">ناقص الخدمات ({missingN})</option><option value="0">ليه خدمات</option></AutoSubmitSelect></label>}
           <div className="auto"><button className="btn secondary">بحث</button></div>
-          <span className="spacer" /><span className="muted"><b>{rows.length}</b> قرار</span>
+          <span className="spacer" /><span className="muted"><b>{shown.length}</b> قرار</span>
         </form>
         <Table wide heads={["قرار مرسال", "الحالة", "تاريخ القرار", "من صدوره", "شهر التنفيذ المستحق", "الخدمات", "الوضع", ""]} empty="مفيش قرارات هنا.">
-          {rows.map((r) => {
+          {shown.map((r) => {
             const due = dueMonth(r.decisionDate);
             const late = open && due != null && due <= cyc.nextDue && cyc.closing;
             const days = daysSince(r.decisionDate);
@@ -100,7 +105,11 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
                 <td className="nowrap num">{fmtDate(r.decisionDate)}</td>
                 <td className="nowrap">{days != null ? <Badge tone={open && days > 7 ? "bad" : open && days > 3 ? "warn" : ""}>{days} يوم</Badge> : "—"}</td>
                 <td className="nowrap">{due ? <>{fmtMonth(due)}{late && <span className="cell-sub"><Badge tone="bad">الدورة بتقفل</Badge></span>}</> : "—"}</td>
-                <td>{cleanLines(r.lines).map((l, i) => <div key={i} className={l.action === "exclude" ? "text-bad" : ""}>{lineText(l)}</div>)}</td>
+                <td>
+                  {noSourceLines(r) && (cleanLines(r.localLines).length ? <span className="cell-sub"><Badge tone="info">الخدمات اتختارت هنا</Badge></span> : open ? <Badge tone="warn">ناقص الخدمات — اختاريها من نص القرار</Badge> : <span className="muted">من غير خدمات</span>)}
+                  {effLines(r).map((l, i) => <div key={i} className={l.action === "exclude" ? "text-bad" : ""}>{lineText(l)}</div>)}
+                  {noSourceLines(r) && !cleanLines(r.localLines).length && r.decisionText && <span className="cell-sub" title={r.decisionText}>{r.decisionText.slice(0, 120)}{r.decisionText.length > 120 ? "…" : ""}</span>}
+                </td>
                 <td className="nowrap">
                   <Badge tone={TONE[r.status]}>{STATUS_LABELS[r.status]}</Badge>
                   {r.status === "correction" && <span className="cell-sub">{r.correctionReason}</span>}

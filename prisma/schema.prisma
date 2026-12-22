@@ -656,6 +656,10 @@ model CommitteeDecision {
   changeHandledAt     DateTime?
   changeHandledById   String?
   changeNote          String          @default("")
+  // قرار اجتماعي جه من غير سطور خدمات: الفريق بيختار الخدمات هنا (بتتستخدم بس لو سطور المصدر فاضية)
+  localLines          Json?
+  localLinesById      String?
+  localLinesAt        DateTime?
   updatedAt           DateTime        @updatedAt
 
   @@index([status])

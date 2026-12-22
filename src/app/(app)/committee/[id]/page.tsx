@@ -6,9 +6,9 @@ import { prisma } from "@/lib/prisma";
 import { userNames } from "@/lib/users";
 import { fmtMonth } from "@/lib/months";
 import { fmtDate, fmtTs, money } from "@/lib/format";
-import { STATUS_LABELS, cleanSnap, daysSince, dueMonth, lineText, snapOf, type Snapshot } from "@/lib/committee";
+import { LOCAL_ROWS, STATUS_LABELS, cleanLines, cleanSnap, daysSince, dueMonth, lineText, noSourceLines, snapOf, type Snapshot } from "@/lib/committee";
 import { planOf } from "@/lib/committee-plan";
-import { confirmCommittee, handleSourceChange, requestCorrection, setResponsible } from "@/actions/committee";
+import { confirmCommittee, handleSourceChange, requestCorrection, setLocalLines, setResponsible } from "@/actions/committee";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { RecvFields } from "@/components/CaseFields";
@@ -16,7 +16,7 @@ import { RecvFields } from "@/components/CaseFields";
 const EVENT_LABELS: Record<string, string> = {
   committee_pulled: "اتسحب من مرسال", committee_updated: "اتسحبت نسخة معدّلة", committee_cancelled: "اتلغى في مرسال",
   committee_source_changed: "اتعدّل في المصدر بعد التأكيد", committee_confirmed: "اتأكد", committee_correction: "طلب تصحيح للجنة",
-  committee_change_handled: "تم التعامل مع تعديل المصدر", committee_responsible: "تغيير المسؤول",
+  committee_change_handled: "تم التعامل مع تعديل المصدر", committee_responsible: "تغيير المسؤول", committee_local_lines: "اختيار الخدمات (القرار جه من غير خدمات)",
 };
 
 /** خانات اللجنة للقراءة بس (مفيش ولا خانة منهم في الفورم) */
@@ -27,7 +27,7 @@ function SnapView({ s }: { s: Snapshot }) {
       <div><dt>تاريخ القرار</dt><dd className="num">{s.decisionDate ?? "—"}</dd></div>
       <div><dt>نوع اللجنة</dt><dd>{s.committeeType || "—"}</dd></div>
       <div><dt>الوضع العام</dt><dd>{s.generalStatus || "—"}</dd></div>
-      <div><dt>الخدمات</dt><dd>{s.lines.length ? s.lines.map((l, i) => <div key={i}>{lineText(l)}</div>) : "—"}</dd></div>
+      <div><dt>الخدمات</dt><dd>{s.lines.length ? s.lines.map((l, i) => <div key={i}>{lineText(l)}</div>) : <Badge tone="warn">اللجنة ماحددتش خدمات في مرسال</Badge>}</dd></div>
       <div><dt>نص القرار</dt><dd className="pre">{s.decisionText || "—"}</dd></div>
       {s.deleted && <div><dt>في مرسال</dt><dd><Badge tone="bad">اتمسح</Badge></dd></div>}
     </dl>
@@ -39,12 +39,16 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
   const { id } = await params;
   const cd = await prisma.committeeDecision.findUnique({ where: { id } });
   if (!cd) notFound();
-  const [plan, names, events, decision] = await Promise.all([
+  const [plan, names, events, decision, services] = await Promise.all([
     cd.status === "pending" || cd.status === "correction" ? planOf(cd) : Promise.resolve(null),
     userNames(),
     prisma.auditLog.findMany({ where: { action: { startsWith: "committee_" }, meta: { path: ["ref"], equals: cd.committeeRef } }, orderBy: { createdAt: "desc" }, take: 50 }),
     cd.decisionId ? prisma.decision.findUnique({ where: { id: cd.decisionId }, select: { id: true, no: true, status: true } }) : Promise.resolve(null),
+    prisma.service.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true, name: true } }),
   ]);
+  const noLines = noSourceLines(cd);
+  const local = cleanLines(cd.localLines);
+  const pickable = noLines && (cd.status === "pending" || cd.status === "correction");
   const editable = can(u, "decision");
   const now = snapOf(cd);
   const due = dueMonth(cd.decisionDate);
@@ -74,7 +78,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
 
       {plan && (
         <div className="card stack">
-          <h3 className="section-title"><span>الخدمات زي ما اللجنة قررت (للقراءة بس)</span></h3>
+          <h3 className="section-title"><span>{noLines ? "الخدمات اللي هتتنفذ (اتختارت هنا من نص القرار)" : "الخدمات زي ما اللجنة قررت (للقراءة بس)"}</span></h3>
           {plan.problems.length > 0 && <div className="alert bad" role="alert">{plan.problems.map((p, i) => <div key={i}>{p}</div>)}</div>}
           <Table heads={["الخدمة", "الإجراء", "القيمة", "الكمية", "المدة", "التنفيذ", "ملاحظة"]}>
             {plan.lines.map((l) => (
@@ -92,6 +96,39 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
         </div>
       )}
 
+      {pickable && (
+        <ActionForm action={setLocalLines}>
+          <div className="card stack">
+            <h3 className="section-title"><span>🧩 اختيار الخدمات — القرار جه من اللجنة من غير خدمات اجتماعية</span>{local.length > 0 ? <Badge tone="ok">{local.length} خدمة متختارة</Badge> : <Badge tone="warn">ناقص الخدمات</Badge>}</h3>
+            <div className="alert warn">اللجنة كتبت نوع الخدمة «اجتماعي» من غير ما تحدد الخدمات في مرسال الأونلاين. اقري نص القرار فوق واختاري الخدمة والقيمة والمدة — أو اطلبي تصحيح للجنة. لو اللجنة كتبت الخدمات في مرسال بعدين، هي اللي هتتنفذ واللي هنا هيتشال.</div>
+            {cd.localLinesAt && <div className="muted">آخر اختيار: {names.name(cd.localLinesById)} · <span className="num">{fmtTs(cd.localLinesAt)}</span></div>}
+            {editable ? (
+              <>
+                <input type="hidden" name="id" value={cd.id} />
+                <input type="hidden" name="ver" value={cd.sourceVersion} />
+                <div className="table-wrap flat">
+                  <table>
+                    <thead><tr><th>الخدمة</th><th>الإجراء</th><th>القيمة (ج)</th><th>الكمية</th><th>المدة بالشهور</th><th>ملاحظة</th></tr></thead>
+                    <tbody>
+                      {Array.from({ length: Math.min(LOCAL_ROWS, Math.max(local.length + 2, 3)) }, (_, i) => local[i]).map((l, i) => (
+                        <tr key={i}>
+                          <td style={{ minWidth: 200 }}><select name={`l${i}_service`} defaultValue={l?.service ?? ""}><option value="">—</option>{services.map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}</select></td>
+                          <td><select name={`l${i}_action`} defaultValue={l?.action ?? "grant"}><option value="grant">صرف</option><option value="exclude">استبعاد</option></select></td>
+                          <td><input name={`l${i}_amount`} inputMode="decimal" defaultValue={l?.amount ?? ""} style={{ width: 110 }} /></td>
+                          <td><input name={`l${i}_qty`} inputMode="numeric" defaultValue={l?.qty ?? ""} style={{ width: 80 }} /></td>
+                          <td><input name={`l${i}_months`} inputMode="numeric" defaultValue={l?.months ?? ""} placeholder="0 = مرة واحدة" style={{ width: 120 }} /></td>
+                          <td><input name={`l${i}_note`} defaultValue={l?.note ?? ""} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="inline"><Submit className="btn secondary">حفظ الخدمات</Submit><span className="muted">محتاجة سطور أكتر؟ احفظي وهيظهر سطرين فاضيين كمان.</span></div>
+              </>
+            ) : <div className="muted">اختيار الخدمات لصاحب صلاحية القرارات.</div>}
+          </div>
+        </ActionForm>
+      )}
       {cd.status === "pending" && plan && editable && (
         <ActionForm action={confirmCommittee}>
           <div className="card stack">

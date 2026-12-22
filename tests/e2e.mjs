@@ -273,7 +273,7 @@ ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWi
 await go("/cases?q=5001");
 ok(await p.locator("table.grouped th", { hasText: "البداية" }).count() === 1 && await p.locator("table.grouped th", { hasText: "نص القرار" }).count() === 1, "الحالات: البداية والنهاية ونص القرار ظاهرين");
 ok(await p.locator(".tabs a", { hasText: "القرارات" }).count() === 1, "الحالات والقرارات بتابين");
-for (const fl of ["start", "end", "res", "recv"]) ok(await p.locator(`form.filters select[name="${fl}"]`).count() === 1, `فلتر الحالات: ${fl}`);
+for (const fl of ["start", "end", "res", "recv"]) ok(await p.locator(`form.filters :is(select,input)[name="${fl}"]`).count() === 1, `فلتر الحالات: ${fl}`);
 await go(`/cases?end=${addM(month, 2)}`);
 ok(await p.locator("table.grouped tbody").count() > 0, "فلتر نهاية القرار بيرجع الحالة");
 const cx = await p.request.get(BASE + "/api/export/cases?format=xlsx");
@@ -319,11 +319,11 @@ ok(await p.locator(".month-select select").inputValue() === prevM, "اختيار
 
 // ── المتابعة: طريقة الصرف + فلتر الموقف
 await go(`/follow?m=${month}&view=all`);
-ok(await p.locator('form.filters select[name="who"] option[value="_none"]').count() === 1 && await p.locator("th", { hasText: "المسؤول" }).count() === 1, "المتابعة: فلتر وعمود «المسؤول»");
+ok(await p.locator('form.filters :is(select[name="who"] option[value="_none"], .msel:has(input[name="who"]) input[type=checkbox][value="_none"])').count() === 1 && await p.locator("th", { hasText: "المسؤول" }).count() === 1, "المتابعة: فلتر وعمود «المسؤول»");
 await go(`/data?m=${month}&view=all`);
-ok(await p.locator('form select[name="who"]').count() === 1, "استكمال البيانات: فلتر «المسؤول»");
+ok(await p.locator('form :is(select,input)[name="who"]').count() === 1, "استكمال البيانات: فلتر «المسؤول»");
 await go(`/follow?m=${month}&view=all`);
-ok(await p.locator("th", { hasText: "طريقة الصرف" }).count() === 1 && await p.locator('form.filters select[name="stage"] option[value="notpaid"]').count() === 1, "المتابعة: عمود طريقة الصرف وفلتر الموقف");
+ok(await p.locator("th", { hasText: "طريقة الصرف" }).count() === 1 && await p.locator('form.filters :is(select[name="stage"] option[value="notpaid"], .msel:has(input[name="stage"]) input[type=checkbox][value="notpaid"])').count() === 1, "المتابعة: عمود طريقة الصرف وفلتر الموقف");
 
 // ── التجديد بالكود من خارج القائمة + حالة القرار + فلتر تاريخ القرار + الإيقاف الجماعي
 await go(`/renewal?m=${month}&view=soon`);
@@ -413,9 +413,9 @@ await p.locator(".cycle-actions select").selectOption("skip");
 await p.locator('.cycle-actions textarea[name="reason"]').fill("رفضت الاستلام");
 ok((await submit("تسجيل عدم التسليم")).includes("عدم تسليم"), "عدم تسليم الحالة هذا الشهر بسبب");
 await go(`/cycle?m=${next}`);
-ok(await p.locator("th", { hasText: "متابعة الشهر اللي فات" }).count() === 1 && await p.locator('form.toolbar select[name="prev"]').count() === 1, "دورة الصرف: عمود وفلتر متابعة الشهر اللي فات");
+ok(await p.locator("th", { hasText: "متابعة الشهر اللي فات" }).count() === 1 && await p.locator('form.toolbar :is(select,input)[name="prev"]').count() === 1, "دورة الصرف: عمود وفلتر متابعة الشهر اللي فات");
 ok(await p.locator('a[title="فتح الشهر اللي فات"]').count() > 0, "موقف الشهر اللي فات ظاهر لنفس الخدمة");
-for (const fl of ["res", "recv", "resexp"]) ok(await p.locator(`form.toolbar select[name="${fl}"]`).count() === 1, `فلتر الدورة: ${fl}`);
+for (const fl of ["res", "recv", "resexp"]) ok(await p.locator(`form.toolbar :is(select,input)[name="${fl}"]`).count() === 1, `فلتر الدورة: ${fl}`);
 await go("/cases");
 ok(await p.locator('form.filters select[name="resexp"]').count() === 1, "فلتر انتهاء الإقامة في الحالات");
 
@@ -625,8 +625,10 @@ if (process.env.CASES_MOCK_PORT) {
   const put = (it) => items.set(it.decision_id, { case_name: "", committee_type: "اللجنة الفرعية", general_status: "موافقة", decision_text: "قرار تجريبي", deleted: false, ...it, version: V() });
   put({ decision_id: 9001, case_code: "6001", case_name: "حالة من اللجنة", decision_date: prevDay5, social_lines: [{ service: "كفالة شهرية", action: "grant", amount: 800, qty: null, months: 3, note: "" }] });
   put({ decision_id: 9002, case_code: "6001", case_name: "حالة من اللجنة", decision_date: prevDay5, general_status: "مستبعدة", social_lines: [{ service: "كفالة شهرية", action: "exclude", amount: null, qty: null, months: null, note: "غلط" }] });
+  let socialFrom = "";
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, "http://x");
+    socialFrom = u.searchParams.get("social_from") || socialFrom;
     if (req.headers["x-integration-secret"] !== SECRET) { res.writeHead(401); return res.end(JSON.stringify({ ok: false, error: "secret" })); }
     const since = u.searchParams.get("updated_since") || "", aid = Number(u.searchParams.get("after_id") || 0);
     const list = [...items.values()].filter((x) => x.version > since || (x.version === since && x.decision_id > aid)).sort((a, b) => (a.version < b.version ? -1 : a.version > b.version ? 1 : a.decision_id - b.decision_id));
@@ -696,6 +698,27 @@ if (process.env.CASES_MOCK_PORT) {
   await go("/cases/5004");
   const c5004 = await p.locator("main").textContent();
   ok(c5004.includes("بقرار لجنة #9003") && c5004.includes("900") && c5004.includes("كارت كازيون"), "القرار القديم بنفس الخدمة اتقفل، والجديد والكارت اتسجلوا");
+  // قرار اجتماعي من غير سطور خدمات ← «ناقص الخدمات» والفريق بيختار الخدمات هنا · والأقدم من تاريخ البداية مابيتسحبش
+  put({ decision_id: 9005, case_code: "6002", case_name: "حالة من غير خدمات", decision_date: todayC, social: true, decision_text: "التكفل بصرف كفالة معيشية بقيمة 700 جنية لمدة شهرين", social_lines: [] });
+  put({ decision_id: 9006, case_code: "6003", decision_date: "2026-11-20", social: true, social_lines: [] });
+  await sync();
+  ok(/^\d{4}-\d{2}-\d{2}$/.test(socialFrom), "السحب بيبعت social_from لمرسال الأونلاين");
+  await go("/committee?tab=pending");
+  ok((await p.locator("tr", { hasText: "#9005" }).innerText()).includes("ناقص الخدمات"), "القرار الاجتماعي اللي جه من غير خدمات بيظهر «ناقص الخدمات»");
+  ok(await p.locator("tr", { hasText: "#9006" }).count() === 0, "القرار اللي من غير خدمات وقبل تاريخ البداية مابيتسحبش");
+  await p.locator("tr", { hasText: "#9005" }).getByRole("link").last().click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
+  ok(await p.getByRole("button", { name: "تأكيد", exact: true }).isDisabled(), "مينفعش يتأكد قبل اختيار الخدمات");
+  await p.locator('select[name="l0_service"]').selectOption("كفالة شهرية");
+  await p.locator('input[name="l0_amount"]').fill("700");
+  await p.locator('input[name="l0_months"]').fill("2");
+  ok((await submit("حفظ الخدمات")).includes("اتحفظت 1 خدمة"), "اختيار الخدمات من نص القرار");
+  await go(p.url().replace(BASE, ""));
+  await p.locator('select[name="r0_recvMethod"]').selectOption("البريد");
+  await p.locator('input[name="r0_recvName"]').fill("مستلم لجنة");
+  await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
+  ok(p.url().includes("done="), "التأكيد بالخدمات اللي اتختارت هنا");
+  await go("/cases/6002");
+  ok((await p.locator("main").textContent()).includes("700"), "القرار اتسجل بالخدمة والقيمة اللي اتختارت");
   const audit = await (await p.request.get(BASE + "/api/audit/decisions")).json();
   const a9001 = audit.items.find((x) => x.committee_ref === 9001);
   ok(a9001 && a9001.confirmed_by && a9001.confirmed_at && a9001.source_version && a9001.pulled_at && a9001.source_changed_at && "correction_requested" in a9001, "واجهة المراجعة /api/audit/decisions فيها كل الحقول");

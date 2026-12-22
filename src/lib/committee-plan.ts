@@ -2,7 +2,7 @@ import "server-only";
 import type { CommitteeDecision, Service } from "@prisma/client";
 import { prisma } from "./prisma";
 import { addMonths, fmtMonth } from "./months";
-import { cleanLines, dueMonth, type CLine } from "./committee";
+import { dueMonth, effLines, type CLine } from "./committee";
 import { recvDefaults } from "./case-changes";
 import type { Recv } from "./recv";
 
@@ -15,7 +15,7 @@ export type PlanLine = CLine & {
 };
 export async function planOf(cd: CommitteeDecision) {
   const due = dueMonth(cd.decisionDate);
-  const lines = cleanLines(cd.lines);
+  const lines = effLines(cd);
   const services = await prisma.service.findMany({ where: { name: { in: lines.map((l) => l.service) } } });
   const running = await prisma.decisionLine.findMany({
     where: { caseCode: cd.caseCode, status: "active", stoppedAt: null, decision: { status: "active" }, serviceId: { in: services.map((s) => s.id) } },
@@ -53,6 +53,7 @@ export async function planOf(cd: CommitteeDecision) {
   }
   const problems = [
     ...(!due ? ["القرار مالوش تاريخ — اطلب تصحيح للجنة"] : []),
+    ...(!lines.length ? ["القرار جه من اللجنة من غير خدمات اجتماعية — اختاري الخدمات من نص القرار (تحت) أو اطلبي تصحيح للجنة"] : []),
     ...out.filter((l) => !l.svc).map((l) => `الخدمة «${l.service}» مش موجودة في السيستم بنفس الاسم — المدير يضيفها، أو اطلب تصحيح للجنة`),
     ...out.filter((l) => l.action === "grant" && l.amount == null && l.qty == null).map((l) => `«${l.service}» من غير قيمة ولا كمية`),
   ];

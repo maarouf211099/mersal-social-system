@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { fail, run, str, type State } from "@/lib/action";
 import { can } from "@/lib/perms";
@@ -11,7 +11,7 @@ import { readRecvFields } from "@/lib/case-changes";
 import { syncInKind } from "@/lib/inkind";
 import { nextDecisionNo } from "@/lib/decision-no";
 import { applyExclusion } from "@/lib/exclusions";
-import { lineText, snapOf, syncCommittee } from "@/lib/committee";
+import { LOCAL_ROWS, cleanLines, lineText, noSourceLines, snapOf, syncCommittee, type CLine } from "@/lib/committee";
 import { planOf } from "@/lib/committee-plan";
 
 /** «اسحب دلوقتي» من مرسال الأونلاين */
@@ -154,5 +154,38 @@ export async function setResponsible(_p: State, f: FormData): Promise<State> {
       await logAudit(tx, u.id, "committee_responsible", cd.caseCode, { ref: cd.committeeRef, from: cd.responsibleId, to: who });
     });
     return "اتغيّر المسؤول.";
+  });
+}
+
+/** قرار اجتماعي جه من غير سطور خدمات: الفريق بيختار الخدمات من نص القرار (بتتنفذ زي سطور اللجنة بالظبط) */
+export async function setLocalLines(_p: State, f: FormData): Promise<State> {
+  return run("decision", async (u) => {
+    const cd = await load(str(f, "id"));
+    if (cd.status !== "pending" && cd.status !== "correction") fail("الخدمات بتتختار للقرارات اللي لسه ما اتأكدتش بس.");
+    if (!noSourceLines(cd)) fail("اللجنة كتبت الخدمات في مرسال — هي اللي بتتنفذ.");
+    if (str(f, "ver") !== cd.sourceVersion) fail("القرار اتحدّث من مرسال وإنتي فاتحاه — افتحيه تاني.");
+    const services = await prisma.service.findMany({ where: { isActive: true }, select: { name: true, kind: true } });
+    const numOf = (k: string) => { const v = str(f, k).replace(/[,،\s]/g, "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))); return v === "" ? null : Number(v); };
+    const lines: CLine[] = [];
+    for (let i = 0; i < LOCAL_ROWS; i++) {
+      const service = str(f, `l${i}_service`);
+      if (!service) continue;
+      const svc = services.find((x) => x.name === service);
+      if (!svc) fail(`الخدمة «${service}» مش في السيستم.`);
+      const action = str(f, `l${i}_action`) === "exclude" ? "exclude" as const : "grant" as const;
+      const amount = numOf(`l${i}_amount`), qty = numOf(`l${i}_qty`), months = numOf(`l${i}_months`);
+      for (const [v, what] of [[amount, "القيمة"], [qty, "الكمية"], [months, "المدة"]] as const) if (v != null && (!Number.isFinite(v) || v < 0)) fail(`«${service}»: ${what} مش رقم صحيح.`);
+      if (action === "grant" && amount == null && qty == null) fail(`«${service}»: اكتبي القيمة أو الكمية.`);
+      if (months != null && (!Number.isInteger(months) || months > 36)) fail(`«${service}»: المدة بالشهور (0 = مرة واحدة، لحد 36).`);
+      lines.push({ service, action, amount, qty, months: action === "exclude" ? null : months ?? 1, note: str(f, `l${i}_note`) });
+    }
+    const before = cleanLines(cd.localLines);
+    await prisma.$transaction(async (tx) => {
+      await tx.committeeDecision.update({ where: { id: cd.id }, data: lines.length
+        ? { localLines: lines as unknown as Prisma.InputJsonValue, localLinesById: u.id, localLinesAt: new Date() }
+        : { localLines: Prisma.DbNull, localLinesById: null, localLinesAt: null } });
+      await logAudit(tx, u.id, "committee_local_lines", cd.caseCode, { ref: cd.committeeRef, version: cd.sourceVersion, before: before.map(lineText), lines: lines.map(lineText) });
+    });
+    return lines.length ? `اتحفظت ${lines.length} خدمة — راجعي التنفيذ تحت وكمّلي التأكيد.` : "اتشالت الخدمات اللي كانت متختارة.";
   });
 }
