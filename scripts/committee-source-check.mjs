@@ -25,9 +25,9 @@ try {
   for (const s of stats) console.log(`  ${s.Source || "—"}: ${s.total} · ${s.withLines} · ${s.socialNoLines}`);
   for (const c of codes) {
     const rows = await q(`SELECT Id, CONVERT(varchar(10), DecisionDate, 23) d, Source, ServiceType, GeneralStatus, CommitteeType, Deleted,
-        CASE WHEN SocialLines IS NULL THEN 'NULL' ELSE CAST(LEN(SocialLines) AS varchar(10)) END lines, CONVERT(varchar(19), CreatedAt, 120) created
+        SocialLines lines, CONVERT(varchar(23), COALESCE(UpdatedAt, CreatedAt), 126) ver, CONVERT(varchar(19), CreatedAt, 120) created
       FROM dbo.AppMersalDecisions WITH (NOLOCK) WHERE CaseCodeNum = @c AND DecisionDate >= DATEADD(day, -60, CAST(GETDATE() AS date)) ORDER BY Id DESC`, { c: Number(c) });
     console.log(`الكود ${c}: ${rows.length} قرار في آخر 60 يوم`);
-    for (const r of rows) console.log(`  #${r.Id} · ${r.d} · المصدر ${r.Source} · الخدمة «${r.ServiceType ?? ""}» · الوضع «${r.GeneralStatus ?? ""}» · ${r.CommitteeType ?? ""} · سطور اجتماعية: ${r.lines === "NULL" ? "مفيش" : "فيه"}${r.Deleted ? " · محذوف" : ""} · اتسجل ${r.created}`);
+    for (const r of rows) console.log(`  #${r.Id} · ${r.d} · المصدر ${r.Source} · الخدمة «${r.ServiceType ?? ""}» · الوضع «${r.GeneralStatus ?? ""}» · ${r.CommitteeType ?? ""} · ${(() => { if (r.lines == null) return "سطور اجتماعية: مفيش (NULL)"; try { const a = JSON.parse(r.lines); return `سطور اجتماعية (${Array.isArray(a) ? a.length : "?"}): ${Array.isArray(a) ? a.map((l) => `${l?.service ?? "?"}/${l?.action ?? "?"}/${l?.amount ?? ""}/${l?.months ?? ""}`).join(" ، ") : "شكل غريب"}`; } catch { return "سطور اجتماعية: JSON بايظ"; } })()}${r.Deleted ? " · محذوف" : ""} · اتسجل ${r.created} · الإصدار ${r.ver}`);
   }
 } finally { await pool.close(); }

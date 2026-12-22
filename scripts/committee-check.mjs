@@ -44,6 +44,12 @@ try {
   const pages = Math.ceil(order.length / 50);
   const pg = conf.filter((r) => cases.has(r.caseCode)).map((r) => Math.floor(order.indexOf(r.caseCode) / 50) + 1);
   say(`صفحة «الحالات والقرارات»: ${order.length} حالة في ${pages} صفحة · الحالات اللي اتأكدت في الصفحات:`, [...new Set(pg)].sort((a, b) => a - b).join("، ") || "—");
+  for (const c of String(process.env.CHECK_CODES || "").split(/[\s,،]+/).map((x) => x.replace(/\D/g, "")).filter(Boolean).slice(0, 20)) {
+    const rs = all.filter((r) => r.caseCode === c);
+    say(`الكود ${c} في سيستم الخدمات: ${rs.length ? rs.map((r) => `#${r.committeeRef} ${r.status} (${lines(r).length} خدمة)`).join(" · ") : "مفيش قرار لجنة متسحب"}`);
+    const logs = await db.auditLog.findMany({ where: { target: c, action: { startsWith: "committee_" } }, select: { action: true, createdAt: true }, orderBy: { createdAt: "asc" } });
+    if (logs.length) say("  السجل:", logs.map((l) => `${l.action} ${l.createdAt.toISOString().slice(0, 16)}`).join(" · "));
+  }
   const audits = await db.auditLog.groupBy({ by: ["action"], where: { action: { startsWith: "committee_" } }, _count: true }).catch((e) => (say("السجل:", e.message), []));
   say("السجل:", audits.map((a) => `${a.action}=${a._count}`).join(" · ") || "—");
 } catch (e) { console.log("فشل:", String(e?.message ?? e).split("\n").filter(Boolean).slice(-2).join(" ")); process.exitCode = 1; } finally { await db.$disconnect(); }
