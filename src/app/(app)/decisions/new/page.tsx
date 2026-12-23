@@ -4,6 +4,7 @@ import { can } from "@/lib/perms";
 import { one, type SP } from "@/lib/page";
 import { PageHead } from "@/components/ui";
 import { DecisionForm } from "@/components/DecisionForm";
+import { inkindItemNames } from "@/lib/inkind-items";
 
 export default async function NewDecisionPage({ searchParams }: { searchParams: SP }) {
   const u = await requirePageUser({ perm: "decision" });
@@ -22,7 +23,7 @@ export default async function NewDecisionPage({ searchParams }: { searchParams: 
     const ok = new Set(services.map((x) => x.id));
     if (d) {
       dropped = await prisma.service.findMany({ where: { id: { in: d.lines.filter((l) => !ok.has(l.serviceId)).map((l) => l.serviceId) } }, select: { name: true } }).then((r) => r.map((x) => x.name));
-      init = { code: d.caseCode, renewOf: d.id, donor: d.donor, text: d.text, startAfter: d.lines.reduce((m, l) => (l.endMonth > m ? l.endMonth : m), ""), lines: d.lines.filter((l) => ok.has(l.serviceId)).map((l) => ({ svc: l.serviceId, amount: String(l.amount), months: l.months, beneficiary: l.beneficiary })) };
+      init = { code: d.caseCode, renewOf: d.id, donor: d.donor, text: d.text, startAfter: d.lines.reduce((m, l) => (l.endMonth > m ? l.endMonth : m), ""), lines: d.lines.filter((l) => ok.has(l.serviceId)).map((l) => ({ svc: l.serviceId, amount: String(l.amount), months: l.months, beneficiary: l.beneficiary, item: l.note })) };
     }
   }
   return (
@@ -31,7 +32,7 @@ export default async function NewDecisionPage({ searchParams }: { searchParams: 
       {dropped.length > 0 && <div className="alert warn"><span>خدمات في القرار القديم مش متاحة للقرارات الجديدة ومش هتتنقل للتجديد: {dropped.join("، ")}. لو محتاجها اختار خدمة بديلة.</span></div>}
       <div className="card">
         <DecisionForm services={services.map((s) => ({ id: s.id, name: s.name, kind: s.kind, cycle: s.cycle }))}
-          cases={cases} init={init} canOverride={can(u, "decision.override")} />
+          cases={cases} init={init} canOverride={can(u, "decision.override")} inkindItems={await inkindItemNames()} />
       </div>
     </>
   );

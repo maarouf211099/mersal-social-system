@@ -99,7 +99,7 @@ export default async function CaseFilePage({ params, searchParams }: { params: P
             return (
               <tr key={l.id} className={first && i ? "group-start" : undefined}>
                 <td className="nowrap">{first && <><Link className="strong" href={`/decisions/${d.id}`}>{d.no}</Link><span className="cell-sub">{fmtDate(d.issueDate)} · {d.renewOfId ? "مجدد" : "جديد"}</span><span className="cell-sub">{names.name(d.createdById)}</span></>}</td>
-                <td className="nowrap">{l.service.name}{l.beneficiary && <span className="cell-sub">المستفيد: {l.beneficiary}</span>}{l.category && <span className="cell-sub">{l.category}</span>}</td>
+                <td className="nowrap">{l.service.name}{l.beneficiary && <span className="cell-sub">المستفيد: {l.beneficiary}</span>}{l.category && <span className="cell-sub">{l.category}</span>}{l.service.kind === "in_kind" && l.note && <span className="cell-sub">الصنف: {l.note}</span>}</td>
                 <td className="clip" title={d.text || undefined}><div className="clamp">{first ? d.text || "—" : <span className="muted">نفس القرار</span>}</div>{first && d.donor && <span className="cell-sub">المتبرع: {d.donor}</span>}</td>
                 <td className="nowrap">{money(l.amount)} ج</td>
                 <td className="nowrap date-cell">{fmtMonth(l.startMonth)}</td>

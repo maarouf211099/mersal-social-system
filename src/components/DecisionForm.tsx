@@ -12,7 +12,7 @@ const DEC_STATUSES: [string, string][] = [["active", "مستمرة"], ["stopped"
 
 type Svc = { id: string; name: string; kind: string; cycle: string };
 type Running = { serviceId: string; start: string; end: string; no: string; beneficiary: string };
-type Line = { svc: string; amount: string; months: number; start: string; end: string; note: string; touchedEnd: boolean; beneficiary: string; status: string };
+type Line = { svc: string; amount: string; months: number; start: string; end: string; note: string; touchedEnd: boolean; beneficiary: string; status: string; item: string };
 
 const MN = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
 const toIdx = (m: string) => { const [y, mo] = m.split("-").map(Number); return y * 12 + mo - 1; };
@@ -22,17 +22,18 @@ const span = (s: string, e: string) => toIdx(e) - toIdx(s) + 1;
 const fmt = (m: string) => (m ? `${MN[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` : "—");
 const suggest = (iso: string) => { if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); return add(`${y}-${String(m).padStart(2, "0")}`, d <= 18 ? 1 : 2); };
 
-export function DecisionForm({ services, cases, init, canOverride }: {
+export function DecisionForm({ services, cases, init, canOverride, inkindItems = [] }: {
   services: Svc[]; cases: { code: string; name: string }[];
-  init: { code?: string; renewOf?: string; donor?: string; text?: string; startAfter?: string; lines?: { svc: string; amount: string; months: number; beneficiary?: string }[] };
+  init: { code?: string; renewOf?: string; donor?: string; text?: string; startAfter?: string; lines?: { svc: string; amount: string; months: number; beneficiary?: string; item?: string }[] };
+  inkindItems?: string[];
   canOverride: boolean;
 }) {
   const today = todayISO();
   const [code, setCode] = useState(init.code ?? "");
   const [issue, setIssue] = useState(today);
   const base = init.startAfter ? add(init.startAfter, 1) : suggest(today);
-  const mk = (svc: string, amount: string, months: number, start = base, beneficiary = ""): Line => ({ svc, amount, months, start, end: add(start, Math.max(1, months) - 1), note: "", touchedEnd: false, beneficiary, status: "active" });
-  const [lines, setLines] = useState<Line[]>(init.lines?.length ? init.lines.map((l) => mk(l.svc, l.amount, l.months, base, l.beneficiary ?? "")) : [mk(services[0]?.id ?? "", "", 6)]);
+  const mk = (svc: string, amount: string, months: number, start = base, beneficiary = "", item = ""): Line => ({ svc, amount, months, start, end: add(start, Math.max(1, months) - 1), note: "", touchedEnd: false, beneficiary, status: "active", item });
+  const [lines, setLines] = useState<Line[]>(init.lines?.length ? init.lines.map((l) => mk(l.svc, l.amount, l.months, base, l.beneficiary ?? "", l.item ?? "")) : [mk(services[0]?.id ?? "", "", 6)]);
   // بيانات الحالة (والقرارات السارية للتعارض) بتتجاب من السيستم أول ما الكود يتكتب — مش محمّلة كلها في الصفحة
   const [lookup, setLookup] = useState(code.trim());
   useEffect(() => { const t = setTimeout(() => setLookup(code.trim()), 250); return () => clearTimeout(t); }, [code]);
@@ -83,6 +84,7 @@ export function DecisionForm({ services, cases, init, canOverride }: {
           <label className="check"><input type="radio" name="confirmCall" value="0" /> البيانات مؤكدة — مش محتاجة مكالمة <span className="muted">(تطلع للصرف على طول لو مكتملة)</span></label>
         </fieldset>
       )}
+      <datalist id="inkindItems">{inkindItems.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="caseCodes">{cases.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
       <div className="alert">بداية الصرف المقترحة من تاريخ القرار: <b>{fmt(suggest(issue))}</b> (القرار من 19 إلى 18 يبدأ صرفه أول الشهر التالي). لا يُنشأ أي استحقاق بعد شهر النهاية.</div>
       <label className="field"><span>نص القرار (اختياري)</span><textarea name="text" defaultValue={init.text} /></label>
@@ -100,6 +102,12 @@ export function DecisionForm({ services, cases, init, canOverride }: {
               <label className="field"><span>المستفيد (لو غير صاحب الملف)</span><input name="beneficiary" list={`bens-${i}`} value={l.beneficiary} onChange={(e) => set(i, { beneficiary: e.target.value })} placeholder="مثال: اسم الطفل" /><datalist id={`bens-${i}`}>{(found?.beneficiaries ?? []).map((b) => <option key={b} value={b} />)}</datalist></label>
               <label className="field"><span>إلى شهر</span><select name="end" value={l.end} onChange={(e) => set(i, { end: e.target.value, touchedEnd: true })}>{months.map((m) => <option key={m} value={m}>{fmt(m)}</option>)}</select></label>
             </div>
+            {s?.kind === "in_kind" && s.cycle === "once" ? (
+              <label className="field inkind-item"><span>الصنف المطلوب (عيني) *</span>
+                <input name="item" list="inkindItems" required value={l.item} onChange={(e) => set(i, { item: e.target.value })} placeholder="مثال: مرتبة / سرير / ثلاجة — لو أكتر من صنف: سرير + مرتبة" maxLength={80} />
+                <small className="muted">بيظهر بالاسم ده في «تخصيص التبرعات»، ولو كتبتي أكتر من صنف بـ«+» كل صنف بيبقى بند لوحده.</small>
+              </label>
+            ) : <input type="hidden" name="item" value="" />}
             {mis ? <><div className="muted" style={{ color: "var(--bad)" }}>المدة المكتوبة {l.months} شهر والمحسوبة من التواريخ {n} شهر. اكتب ملاحظة توضح السبب.</div><textarea name="note" value={l.note} onChange={(e) => set(i, { note: e.target.value })} placeholder="سبب الاختلاف" /></>
               : <><input type="hidden" name="note" value="" /><div className="muted">{n} شهر</div></>}
             {conflicts[i] && <div className="alert bad" style={{ margin: 0 }}>تعارض: الخدمة سارية للحالة في قرار {conflicts[i]!.no} ({fmt(conflicts[i]!.start)} ← {fmt(conflicts[i]!.end)}).</div>}

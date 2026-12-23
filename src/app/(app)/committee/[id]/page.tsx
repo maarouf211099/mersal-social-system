@@ -110,7 +110,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
                 <input type="hidden" name="ver" value={cd.sourceVersion} />
                 <div className="table-wrap flat">
                   <table>
-                    <thead><tr><th>الخدمة</th><th>الإجراء</th><th>القيمة (ج)</th><th>الكمية</th><th>المدة بالشهور</th><th>ملاحظة</th></tr></thead>
+                    <thead><tr><th>الخدمة</th><th>الإجراء</th><th>القيمة (ج)</th><th>الكمية</th><th>المدة بالشهور</th><th>الصنف (للعيني) / ملاحظة</th></tr></thead>
                     <tbody>
                       {Array.from({ length: Math.min(LOCAL_ROWS, Math.max(local.length + 2, 3)) }, (_, i) => local[i]).map((l, i) => (
                         <tr key={i}>
@@ -119,7 +119,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
                           <td><input name={`l${i}_amount`} inputMode="decimal" defaultValue={l?.amount ?? ""} style={{ width: 110 }} /></td>
                           <td><input name={`l${i}_qty`} inputMode="numeric" defaultValue={l?.qty ?? ""} style={{ width: 80 }} /></td>
                           <td><input name={`l${i}_months`} inputMode="numeric" defaultValue={l?.months ?? ""} placeholder="0 = مرة واحدة" style={{ width: 120 }} /></td>
-                          <td><input name={`l${i}_note`} defaultValue={l?.note ?? ""} /></td>
+                          <td><input name={`l${i}_note`} defaultValue={l?.note ?? ""} placeholder="للعيني: مرتبة / سرير / ثلاجة…" /></td>
                         </tr>
                       ))}
                     </tbody>

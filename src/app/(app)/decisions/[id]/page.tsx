@@ -41,7 +41,7 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
             const sent = l.entitlements.filter((e) => e.sentAt || e.legacySent).map((e) => e.month).sort().at(-1);
             return (
               <tr key={l.id}>
-                <td>{l.service.name}{l.beneficiary && <span className="cell-sub">المستفيد: {l.beneficiary}</span>}{l.category && <span className="cell-sub">{l.category}</span>}{l.note && <span className="cell-sub">{l.note}</span>}</td><td>{money(l.amount)}</td>
+                <td>{l.service.name}{l.beneficiary && <span className="cell-sub">المستفيد: {l.beneficiary}</span>}{l.category && <span className="cell-sub">{l.category}</span>}{l.service.kind === "in_kind" && l.note && <span className="cell-sub">الصنف: {l.note}</span>}{l.note && <span className="cell-sub">{l.note}</span>}</td><td>{money(l.amount)}</td>
                 <td className="nowrap">{fmtMonth(l.startMonth)} ← {fmtMonth(l.endMonth)}<span className="cell-sub">{l.months} شهر{l.extendedBy ? ` · مُدد ${l.extendedBy}` : ""}{l.mismatchNote ? ` · ${l.mismatchNote}` : ""}</span></td>
                 <td>{sent ? fmtMonth(sent) : "—"}</td>
                 <td>{edit && (

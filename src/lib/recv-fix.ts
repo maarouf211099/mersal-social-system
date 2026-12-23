@@ -1,9 +1,9 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { RECV_METHODS } from "./constants";
+import { RECV_METHODS, RESIDENCY } from "./constants";
 import { RECV_KEYS, type RecvKey } from "./recv";
-import { logAudit } from "./ops";
+import { logAudit, logOp } from "./ops";
 import type { RCell } from "./xlsx-read";
 
 /**
@@ -18,20 +18,30 @@ const COLS: Record<string, string[]> = {
   service: ["الخدمة", "اسم الخدمة"],
   decisionNo: ["رقم القرار"],
   beneficiary: ["المستفيد"],
-  recvMethod: ["طريقة الاستلام"],
-  recvName: ["اسم المستلم"],
+  // نفس عناوين تصدير «دورة الصرف» و«الحالات والقرارات» (اللي فيها «(للخدمة)»)
+  recvMethod: ["طريقة الاستلام", "طريقة الاستلام (للخدمة)"],
+  recvName: ["اسم المستلم", "اسم المستلم (للخدمة)"],
   recvIdNo: ["الرقم القومي", "الرقم القومي للمستلم", "رقم قومي المستلم"],
   recvPhone: ["رقم الاستلام / المحفظة", "رقم الاستلام", "رقم المحفظة", "رقم الاستلام/المحفظة"],
-  recvBranch: ["الفرع", "فرع الاستلام"],
-  residencyStatus: ["موقف الإقامة"],
-  residencyExpiry: ["تاريخ انتهاء الإقامة"],
-  idExpiry: ["تاريخ انتهاء البطاقة"],
+  recvBranch: ["الفرع", "فرع الاستلام", "الفرع / مكتب البريد"],
+  residencyStatus: ["موقف الإقامة", "موقف الإقامة (للخدمة)"],
+  residencyExpiry: ["تاريخ انتهاء الإقامة", "انتهاء الإقامة"],
+  idExpiry: ["تاريخ انتهاء البطاقة", "انتهاء الرقم القومي"],
 };
 export const RECV_FIX_LABELS: Record<RecvKey, string> = {
   recvMethod: "طريقة الاستلام", recvName: "اسم المستلم", recvPhone: "رقم الاستلام / المحفظة", recvIdNo: "الرقم القومي",
   recvBranch: "الفرع", idExpiry: "تاريخ انتهاء البطاقة", residencyStatus: "موقف الإقامة", residencyExpiry: "تاريخ انتهاء الإقامة",
 };
 const METHODS = new Map(RECV_METHODS.map((m) => [fold(m), m]));
+/** موقف الإقامة لازم يبقى من قايمة السيستم — الكتابات المشهورة بتتوحّد («خارج الإقامة» ← «الخدمة خارج الإقامة»، «بدون» ← «بدون إقامة») */
+const RES = new Map<string, string>([
+  ...RESIDENCY.map((r) => [fold(r), r] as [string, string]),
+  ["خارج الاقامه", "الخدمة خارج الإقامة"], ["خدمه خارج الاقامه", "الخدمة خارج الإقامة"], ["خارج الاقامة", "الخدمة خارج الإقامة"],
+  ["بدون", "بدون إقامة"], ["بدون اقامه", "بدون إقامة"], ["لا يوجد اقامه", "بدون إقامة"], ["مفيش اقامه", "بدون إقامة"],
+  ["لها اقامه", "لها إقامة"], ["له اقامه", "لها إقامة"], ["اقامه", "لها إقامة"], ["مصريه", "مصري"],
+  ["استثناء", "استثناء من الإقامة"], ["فلسطينيه", "فلسطيني"], ["فوق 60", "فوق 60 عام"], ["فوق ستين", "فوق 60 عام"],
+].map(([k, v]) => [fold(k), v]));
+export const normResidency = (v: string) => RES.get(fold(v)) ?? null;
 
 const text = (v: RCell) => (v === null || v === undefined ? "" : typeof v === "number" ? (Number.isInteger(v) ? String(v) : String(v)) : String(v).trim());
 /** رقم تليفون اتقرا من Excel كرقم (الصفر اللي على الشمال بيضيع) */
@@ -45,9 +55,11 @@ const fixDate = (v: RCell) => {
   return text(v);
 };
 
+export const RECV_FIX_OP = "تصحيح بيانات الاستلام من Excel";
+
 export type RecvFixResult = {
   rows: number; matchedRows: number; lines: number; changedLines: number; fields: number; cases: number;
-  notFound: string[]; badMethod: string[]; skipped: number; masked: number; missingCols: string[];
+  notFound: string[]; badMethod: string[]; badRes: string[]; skipped: number; masked: number; missingCols: string[];
 };
 
 export async function applyRecvFix(sheet: RCell[][], userId: string, apply: boolean): Promise<RecvFixResult> {
@@ -64,7 +76,7 @@ export async function applyRecvFix(sheet: RCell[][], userId: string, apply: bool
 
   type Row = { code: string; service: string; decisionNo: string; beneficiary: string; want: Partial<Record<RecvKey, string>>; n: number };
   const rows: Row[] = [];
-  const res: RecvFixResult = { rows: 0, matchedRows: 0, lines: 0, changedLines: 0, fields: 0, cases: 0, notFound: [], badMethod: [], skipped: 0, masked: 0, missingCols: [] };
+  const res: RecvFixResult = { rows: 0, matchedRows: 0, lines: 0, changedLines: 0, fields: 0, cases: 0, notFound: [], badMethod: [], badRes: [], skipped: 0, masked: 0, missingCols: [] };
   for (let r = hi + 1; r < sheet.length; r++) {
     const row = sheet[r] ?? [];
     const get = (k: string) => (idx[k] === undefined ? null : row[idx[k]!] ?? null);
@@ -82,6 +94,11 @@ export async function applyRecvFix(sheet: RCell[][], userId: string, apply: bool
       const m = METHODS.get(fold(want.recvMethod));
       if (!m) { res.badMethod.push(`${code} (${want.recvMethod})`); continue; }
       want.recvMethod = m;
+    }
+    if (want.residencyStatus) {
+      const v = normResidency(want.residencyStatus);
+      if (!v) { res.badRes.push(`${code} (${want.residencyStatus})`); continue; }
+      want.residencyStatus = v;
     }
     if (!Object.keys(want).length) { res.skipped++; continue; }
     rows.push({ code, service, decisionNo: text(get("decisionNo")), beneficiary: text(get("beneficiary")), want, n: r + 1 });
@@ -138,17 +155,16 @@ export async function applyRecvFix(sheet: RCell[][], userId: string, apply: bool
   }
   if (!apply || !changes.length) return res;
 
+  // كله في عملية واحدة (يا يتحفظ كله يا مايتحفظش) ومتسجل «عملية» ← ينفع «تراجع كامل» عنه من صفحة العمليات
   const byCaseDiffs = new Map<string, typeof changes>();
   for (const c of changes) byCaseDiffs.set(c.caseCode, [...(byCaseDiffs.get(c.caseCode) ?? []), c]);
-  const caseList = [...byCaseDiffs.entries()];
-  for (let i = 0; i < caseList.length; i += 200) {
-    await prisma.$transaction(async (tx) => {
-      for (const [caseCode, cs] of caseList.slice(i, i + 200)) {
-        for (const c of cs) await tx.decisionLine.update({ where: { id: c.id }, data: c.data });
-        await tx.caseChange.create({ data: { caseCode, userId, source: "تصحيح بيانات الاستلام من شيت Excel", diffs: cs.flatMap((c) => c.diffs) } });
-      }
-    }, { timeout: 120000 });
-  }
-  await logAudit(prisma, userId, "recv_fix_sheet", "", { rows: res.rows, lines: res.changedLines, fields: res.fields, cases: res.cases, notFound: res.notFound.length, badMethod: res.badMethod.length });
+  await prisma.$transaction(async (tx) => {
+    for (const [caseCode, cs] of byCaseDiffs) {
+      for (const c of cs) await tx.decisionLine.update({ where: { id: c.id }, data: c.data });
+      await tx.caseChange.create({ data: { caseCode, userId, source: "تصحيح بيانات الاستلام من شيت Excel", diffs: cs.flatMap((c) => c.diffs) } });
+    }
+    await logOp(tx, userId, RECV_FIX_OP, { result: `${res.changedLines} خدمة · ${res.fields} خانة · ${res.cases} حالة`, count: 1 });
+  }, { timeout: 300000, maxWait: 20000 });
+  await logAudit(prisma, userId, "recv_fix_sheet", "", { rows: res.rows, lines: res.changedLines, fields: res.fields, cases: res.cases, notFound: res.notFound.length, badMethod: res.badMethod.length, badRes: res.badRes.length });
   return res;
 }

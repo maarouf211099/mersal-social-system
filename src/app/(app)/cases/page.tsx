@@ -1,3 +1,4 @@
+import { RecvFixUpload } from "@/components/RecvFixUpload";
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -74,6 +75,12 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
         <span className="spacer" />
         {total > 0 && <a className="btn secondary" href={`/api/export/cases${qs({ ...filt, format: "xlsx" })}`} title="كل بيانات الحالة (حتى اللي مش ظاهرة هنا) + كل قرار وخدمة + ملخص الصرف"><Icon.download /> تصدير Excel (كل البيانات)</a>}
       </div>
+      {can(u, "case") && (
+        <details className="card" id="bulk-recv" style={{ marginBottom: 12 }}>
+          <summary className="strong" style={{ cursor: "pointer" }}>تعديل جماعي من Excel — موقف الإقامة / بيانات الاستلام لمجموعة حالات مرة واحدة</summary>
+          <div style={{ marginTop: 10 }}><RecvFixUpload exportHref={`/api/export/cases${qs({ ...filt, format: "xlsx" })}`} /></div>
+        </details>
+      )}
       <ActionForm action={stopDecisions} resetOnOk>
       <div className="card">
         {rows.length > 0 && can(u, "decision.stop") && (
@@ -133,7 +140,7 @@ export default async function CasesPage({ searchParams }: { searchParams: SP }) 
                           <td>{lines.findIndex((x) => x.d.id === d.id) === i && d.status === "active" && can(u, "decision.stop") && <input type="checkbox" name="ids" value={d.id} aria-label={`تحديد قرار ${d.no}`} title={`قرار ${d.no}`} />}</td>
                           {i === 0 && caseCells}
                           {recvCell(l)}
-                          <td className="nowrap">{l.service.name}{l.beneficiary && <span className="cell-sub">المستفيد: {l.beneficiary}</span>}{l.category && <span className="cell-sub">{l.category}</span>}</td>
+                          <td className="nowrap">{l.service.name}{l.beneficiary && <span className="cell-sub">المستفيد: {l.beneficiary}</span>}{l.category && <span className="cell-sub">{l.category}</span>}{l.service.kind === "in_kind" && l.note && <span className="cell-sub">الصنف: {l.note}</span>}</td>
                           <td className="clip" title={d.text || undefined}><div className="clamp">{d.text || "—"}</div><span className="cell-sub"><Link href={`/decisions/${d.id}`}>قرار {d.no}</Link></span></td>
                           <td className="nowrap">{money(l.amount)} ج</td>
                           <td className="nowrap date-cell">{fmtMonth(l.startMonth)}</td>

@@ -16,7 +16,7 @@ const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
 const p = await ctx.newPage();
 const errors = [];
-p.on("pageerror", (e) => errors.push(`${e.message.slice(0, process.env.FULLERR ? 900 : 60)} @ ${p.url().replace(BASE, "")}`));
+p.on("pageerror", (e) => { errors.push(`${e.message.slice(0, process.env.FULLERR ? 900 : 60)} @ ${p.url().replace(BASE, "")}`); if (process.env.FULLERR) console.log("‼ PAGEERR", e.message.slice(0, 300), "@", p.url().replace(BASE, ""), (e.stack || "").slice(0, 400)); });
 if (process.env.FULLERR) p.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE:", m.text().slice(0, 1500)); });
 const go = async (path) => { await p.waitForLoadState("networkidle").catch(() => {}); return p.goto(BASE + path, { waitUntil: "networkidle" }); };
 const alertText = async () => { await p.waitForSelector(".alert.ok, .alert.bad", { timeout: 15000 }); return (await p.locator(".alert.ok, .alert.bad").last().innerText()).trim(); };
@@ -302,6 +302,27 @@ ok(xl.status() === 200 && xb[0] === 0x50 && xb[1] === 0x4b && (xl.headers()["con
 }
 const bHref = await p.locator("a", { hasText: "Excel الدفعة" }).first().getAttribute("href").catch(() => null);
 ok(!!bHref && (await p.request.get(BASE + bHref)).status() === 200, "تنزيل شيت دفعة مرسلة");
+{
+  const nB = await p.locator('input[aria-label^="تحديد دفعة"]').count();
+  await p.getByLabel("تحديد كل الدفعات").check();
+  const mHref = await p.locator("a", { hasText: "Excel واحد للمحدد" }).getAttribute("href").catch(() => null);
+  const mr = mHref ? await p.request.get(BASE + mHref) : null;
+  const mb = mr ? (await mr.body()).toString("latin1") : "";
+  ok(!!mr && mr.status() === 200 && (nB < 2 || mb.includes("xl/worksheets/sheet3.xml")), `تحديد كل الدفعات ← ملف Excel واحد (شيت مجمّع + شيت لكل دفعة) — ${nB} دفعة`);
+}
+// تعديل جماعي من «الحالات والقرارات»: تصدير الحالات يترفع زي ما هو (عناوين «(للخدمة)») ← مفيش تعديل
+{
+  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+  const fx = path.join(os.tmpdir(), `cases-fix-${Date.now()}.xlsx`); fs.writeFileSync(fx, cxb);
+  await go("/cases");
+  await p.locator("#bulk-recv summary").click();
+  await p.locator("#bulk-recv input[type=file]").setInputFiles(fx);
+  await p.locator("#bulk-recv").getByRole("button", { name: "مراجعة بس" }).click();
+  const t = await p.waitForSelector(".toaster .alert, .alert.bad", { timeout: 60000 }).then((x) => x.innerText()).catch(() => "");
+  ok(/0 خدمة هتتعدل/.test(t) && /اتطابق مع خدمة/.test(t) && !/مالقيناش صف عناوين/.test(t), `تعديل جماعي من «الحالات والقرارات»: تصدير الحالات بيترفع زي ما هو (${t.slice(0, 140)})`);
+  fs.unlinkSync(fx);
+  await go(`/cycle?m=${month}`);
+}
 await go("/decisions/new");
 await p.locator('input[name="code"]').fill("5001");
 await p.waitForSelector(".case-info .kv", { timeout: 10000 }).catch(() => {});
@@ -499,6 +520,9 @@ const ikDate = (() => { const t = new Date(); const d5 = new Date(`${prevDay5}T1
 await p.getByLabel("تاريخ القرار").fill(ikDate);
 await p.locator('select[name="svc"]').selectOption(await svcVal("أثاث"));
 await p.locator('input[name="amount"]').fill("0"); await p.locator('input[name="months"]').fill("1");
+await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForTimeout(800);
+ok(p.url().includes("/decisions/new") && await p.locator('input[name="item"]').count() === 1, "الخدمة العينية بتفتح خانة «الصنف المطلوب» وإجبارية");
+await p.locator('input[name="item"]').fill("دولاب أثاث");
 await p.getByRole("button", { name: "حفظ القرار" }).click(); await p.waitForURL(/cases\/5001\?saved/); await p.waitForLoadState("networkidle");
 await p.waitForSelector(".skel-page", { state: "detached", timeout: 30000 }); // لو التنقل علّق، الصفحة بتعيد التحميل لوحدها
 const body5001 = await p.locator("main").innerText();
@@ -508,6 +532,7 @@ ok(body5001.includes("منطقة من فورم القرار") && body5001.includ
 await go("/inkind/donation");
 const ikRow = () => p.locator("tr", { hasText: "5001" }).filter({ hasText: "أثاث" });
 ok(await ikRow().count() === 1, "القرار العيني (مرة واحدة) نزل «تخصيص التبرعات» بند");
+ok((await ikRow().first().innerText()).includes("دولاب"), "البند في «تخصيص التبرعات» باسم الصنف اللي اتكتب في القرار");
 await ikRow().locator('input[name="ids"]').check();
 await p.locator('select[name="op"]').selectOption("to_purchase");
 ok((await submit("تحويل للشراء")).includes("اتحول 1"), "تحويل البند يدوي لدورة الشراء");

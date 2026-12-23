@@ -137,7 +137,7 @@ export async function importData(_p: State, f: FormData): Promise<State> {
 /** تصحيح بيانات الاستلام من شيت Excel (كود + خدمة ← بيانات الاستلام) — «مراجعة» الأول وبعدين «تطبيق» */
 export async function importRecvFix(_p: State, f: FormData): Promise<State> {
   try {
-    const u = await requireAction("admin");
+    const u = await requireAction("case");
     const file = f.get("file");
     if (!(file instanceof File) || !file.size) return { error: "اختار ملف Excel (.xlsx)." };
     if (!/\.xlsx$/i.test(file.name)) return { error: "الملف لازم يكون Excel بامتداد .xlsx (لو .xls أو .csv احفظيه تاني كـ.xlsx)." };
@@ -155,9 +155,10 @@ export async function importRecvFix(_p: State, f: FormData): Promise<State> {
     ].filter(Boolean);
     const warn = [
       r.notFound.length ? `مالقيناش الخدمة دي للكود (${r.notFound.length}): ${r.notFound.slice(0, 15).join("، ")}${r.notFound.length > 15 ? "…" : ""}` : "",
+      r.badRes.length ? `موقف إقامة مش من القايمة — الصف اتخطى (${r.badRes.length}): ${r.badRes.slice(0, 10).join("، ")}${r.badRes.length > 10 ? "…" : ""}` : "",
       r.badMethod.length ? `طريقة استلام مش معروفة (${r.badMethod.length}): ${r.badMethod.slice(0, 10).join("، ")}${r.badMethod.length > 10 ? "…" : ""}` : "",
     ].filter(Boolean);
-    const msg = `${apply ? "اتطبّق التصحيح" : "مراجعة (لسه ماتحفظش حاجة)"}: ${parts.join(" · ")}.${warn.length ? ` ${warn.join(" — ")}` : ""}${!apply && r.changedLines ? " دوسي «تطبيق التصحيح» عشان يتحفظ." : ""}`;
+    const msg = `${apply ? "اتطبّق التصحيح" : "مراجعة (لسه ماتحفظش حاجة)"}: ${parts.join(" · ")}.${warn.length ? ` ${warn.join(" — ")}` : ""}${!apply && r.changedLines ? " دوسي «تطبيق التصحيح» عشان يتحفظ." : ""}${apply && r.changedLines ? " (لو حصل غلط: صفحة «العمليات» ← «تراجع كامل» بيرجّع الشيت كله)" : ""}`;
     return { ok: msg };
   } catch (e) {
     if (e instanceof ActionError) return { error: e.message };

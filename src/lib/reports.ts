@@ -1,3 +1,4 @@
+import type { Sheet } from "./xlsx";
 import "server-only";
 import { vals } from "./multi";
 import { prisma } from "./prisma";
@@ -16,7 +17,7 @@ const KIND_LABELS: Record<string, string> = { financial: "مالي", card: "كا
 import { RENEWAL_LABELS, OP_STATUS_LABELS } from "./constants";
 
 /** صفوف التصدير (CSV) — نفس الأرقام اللي في الشاشة */
-export async function exportRows(kind: string, m: string, f: Filter, extra: Record<string, string>): Promise<{ name: string; rows: (string | number)[][]; title?: string }> {
+export async function exportRows(kind: string, m: string, f: Filter, extra: Record<string, string>): Promise<{ name: string; rows: (string | number)[][]; title?: string; sheets?: Sheet[] }> {
   const st = await getSettings();
   const names = await userNames();
   if (kind === "data") {
@@ -46,13 +47,30 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
   }
   if (kind === "cycle") {
     const kindKey = extra.kind || "financial";
-    const batch = extra.batch ? await prisma.paymentBatch.findUnique({ where: { id: extra.batch } }) : null;
+    const batchIds = extra.batch ? vals(extra.batch) : [];
+    const batches = batchIds.length ? await prisma.paymentBatch.findMany({ where: { id: { in: batchIds } }, orderBy: { createdAt: "asc" } }) : [];
+    const batch = batches.length === 1 ? batches[0] : null;
     const svcNames = extra.svc ? (await prisma.service.findMany({ where: { id: { in: vals(extra.svc) } }, select: { name: true } })).map((x) => x.name).join(" + ") : "";
     const svc = svcNames ? { name: svcNames } : null;
     const { list: light, prevOf, followDays } = await cycleList({ m, kind: kindKey, svc: extra.svc, stage: extra.stage, q: extra.q, batch: extra.batch, data: extra.data, res: extra.res, recv: extra.recv, resexp: extra.resexp, deferred: extra.deferred, prev: extra.prev });
     const list = await fullOf(light, followDays);
     const codes = await batchCodes(list.map((e) => e.batchId));
     const total = list.reduce((a, e) => a + e.amountN, 0);
+    // أكتر من دفعة ← ملف واحد للحسابات: شيت مجمّع + شيت لكل دفعة
+    if (batches.length > 1) {
+      const sum = (l: typeof list) => l.reduce((a, e) => a + e.amountN, 0).toLocaleString("en-US");
+      const rowOf = (e: (typeof list)[number]) => cycleRow(e, e.batchId ? codes.get(e.batchId) ?? "" : "", prevOf.get(e.id));
+      const codesTxt = batches.map((b) => b.code).join("، ");
+      return {
+        name: `دفعات-${batches.length}-${m}`,
+        title: `مؤسسة مرسال · الإدارة الاجتماعية — ${batches.length} دفعات (${codesTxt}) · ${list.length} حالة · الإجمالي ${sum(list)} جنيه`,
+        rows: [CYCLE_HEADS, ...list.map(rowOf)],
+        sheets: [
+          { name: `كل الدفعات (${batches.length})`, title: `مؤسسة مرسال · الإدارة الاجتماعية — ${batches.length} دفعات (${codesTxt}) · ${list.length} حالة · الإجمالي ${sum(list)} جنيه`, rows: [CYCLE_HEADS, ...list.map(rowOf)] },
+          ...batches.map((b) => { const l = list.filter((e) => e.batchId === b.id); return { name: `دفعة ${b.code}`, title: `مؤسسة مرسال · الإدارة الاجتماعية — دفعة ${b.code} · ${l.length} حالة · الإجمالي ${sum(l)} جنيه`, rows: [CYCLE_HEADS, ...l.map(rowOf)] }; }),
+        ],
+      };
+    }
     const label = batch ? `دفعة ${batch.code}` : `${svc?.name ?? KIND_LABELS[kindKey] ?? ""} ${fmtMonth(m)}`;
     return {
       name: batch ? `دفعة-${batch.code}` : `دورة-الصرف-${svc?.name ?? KIND_LABELS[kindKey] ?? kindKey}-${m}`,

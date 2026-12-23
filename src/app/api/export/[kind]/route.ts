@@ -19,11 +19,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
   const m = isMonth(p.get("m")) ? p.get("m")! : currentMonth();
   const f = { staff: p.get("staff") || undefined, svc: p.get("svc") || undefined, dec: p.get("dec") || undefined, gov: p.get("gov") || undefined, nat: p.get("nat") || undefined };
   try {
-    const { name, rows, title } = await exportRows(kind, m, f, Object.fromEntries(p.entries()));
+    const r = await exportRows(kind, m, f, Object.fromEntries(p.entries()));
+    const { name, rows, title } = r;
+    const sheets = r.sheets ?? [{ name: name.slice(0, 31), rows, title }];
     const xlsx = p.get("format") === "xlsx";
     await audit(u.id, "export", kind, { m, rows: rows.length - 1, format: xlsx ? "xlsx" : "csv", batch: p.get("batch") || undefined });
     if (xlsx) {
-      return new NextResponse(new Uint8Array(toXlsx([{ name: name.slice(0, 31), rows, title }])), { headers: {
+      return new NextResponse(new Uint8Array(toXlsx(sheets)), { headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}.xlsx`, "Cache-Control": "no-store" } });
     }

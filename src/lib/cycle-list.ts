@@ -45,7 +45,7 @@ export function prevGroup(p: PrevEnt | null | undefined): string {
 export async function cycleList(f: CycleFilter) {
   const st = await getSettings();
   const where: Prisma.EntitlementWhereInput = f.batch
-    ? { batchId: f.batch }
+    ? { batchId: { in: vals(f.batch) } } // دفعة أو أكتر («a|b» — ملف واحد للحسابات)
     : { AND: [monthWithDeferred(f.m), { line: { service: { kind: f.kind as any, ...(f.svc ? { id: { in: vals(f.svc) } } : {}) } } }] };
   const loaded = await loadLight(where, st.followDays);
   // اللي اتأجل من الشهر ده بيطلع من دفعته (ويظهر في الشهر اللي بعده «مؤجل») — إلا لو طالبين نشوفه

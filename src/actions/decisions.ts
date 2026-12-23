@@ -39,6 +39,7 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
 
     const svcIds = f.getAll("svc").map(String), amounts = f.getAll("amount").map(String), monthsA = f.getAll("months").map(String);
     const starts = f.getAll("start").map(String), ends = f.getAll("end").map(String), notes = f.getAll("note").map(String), bens = f.getAll("beneficiary").map((v) => String(v).trim());
+    const items = f.getAll("item").map((v) => String(v).replace(/\s+/g, " ").trim().slice(0, 80));
     if (!svcIds.length) fail("أضف خدمة واحدة على الأقل.");
     const services = await prisma.service.findMany({ where: { id: { in: svcIds } } });
     const lines = svcIds.map((sid, i) => {
@@ -54,7 +55,11 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
       const note = (notes[i] ?? "").trim();
       if (months > 0 && span !== months && !note) fail(`الخدمة ${n}: المدة المكتوبة ${months} شهر والمحسوبة من التواريخ ${span}. اكتب ملاحظة توضح السبب.`);
       const st: St = STATUSES.includes(lineSt[i]) ? lineSt[i] : "active";
-      return { svc, amount, months, start, end, note, beneficiary: bens[i] ?? "", status: st };
+      // العيني «مرة واحدة» (بيروح «تخصيص التبرعات»): الصنف المطلوب إجباري وبيتنقل باسمه
+      const ik = svc.kind === "in_kind" && svc.cycle === "once";
+      const item = ik ? items[i] ?? "" : "";
+      if (ik && !item) fail(`الخدمة ${n} «${svc.name}» عيني: اكتبي الصنف المطلوب (مثلًا مرتبة / سرير / ثلاجة).`);
+      return { svc, amount, months, start, end, note, beneficiary: bens[i] ?? "", status: st, item };
     });
     // نفس الخدمة ممكن تتكرر في نفس القرار (مثلاً كارتين غذائيين) — كل سطر ليه استحقاقه لوحده
 
@@ -93,7 +98,7 @@ export async function createDecision(_p: State, f: FormData): Promise<State> {
       const d = await tx.decision.create({
         data: { no, caseCode: code, issueDate: issue!, donor: str(f, "donor"), text: str(f, "text"), overrideNote: override, renewOfId: renewOf || null, createdById: u.id,
           status, ...(status !== "active" ? { stopReason, stoppedAt: new Date(), stoppedById: u.id } : {}),
-          lines: { create: lines.map((l, i) => ({ ...recvOf[i], confirmCall: confirmCall && l.status === "active", caseCode: code, serviceId: l.svc.id, amount: l.amount, months: l.months, startMonth: l.start, endMonth: l.end, mismatchNote: l.note, beneficiary: l.beneficiary,
+          lines: { create: lines.map((l, i) => ({ ...recvOf[i], confirmCall: confirmCall && l.status === "active", caseCode: code, serviceId: l.svc.id, amount: l.amount, months: l.months, startMonth: l.start, endMonth: l.end, mismatchNote: l.note, note: l.item, beneficiary: l.beneficiary,
             status: l.status, ...(l.status !== "active" ? { stoppedAt: new Date(), stoppedById: u.id, stopReason: stopReason || DEC_STATUS_LABELS[l.status] } : {}) })) } },
       });
       if (renewOf) await tx.decision.update({ where: { id: renewOf }, data: { renewalStatus: "renewed", renewalAt: new Date(), renewalById: u.id, renewalNote: `قرار التجديد ${no}` } });

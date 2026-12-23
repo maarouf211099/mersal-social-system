@@ -1,3 +1,4 @@
+import { BatchPick } from "@/components/BatchPick";
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { can } from "@/lib/perms";
@@ -140,18 +141,10 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
         </div>
       </ActionForm>
 
-      <div className="section-title"><h2>دفعات {fmtMonth(m)}</h2><span className="muted">نسخة Excel من كل دفعة لإرسالها للحسابات</span></div>
+      <div className="section-title"><h2>دفعات {fmtMonth(m)}</h2><span className="muted">حددي الدفعات ← ملف Excel واحد لإرسالها للحسابات</span></div>
       <div className="card">
-        <Table heads={["الدفعة", "عدد الحالات", "الإجمالي", "أرسلها", "الوقت", ""]} empty="لم تُرسل دفعات لهذا النوع في هذا الشهر بعد.">
-          {batches.map((b) => (
-            <tr key={b.id}>
-              <td><span className="num strong">{b.code}</span></td>
-              <td>{b.count}</td><td className="nowrap">{money(b.total)} ج</td>
-              <td>{names.name(b.userId)}</td><td className="nowrap">{fmtTs(b.createdAt)}</td>
-              <td className="nowrap"><a className="btn secondary small" href={`/api/export/cycle${qs({ m, kind, batch: b.id, format: "xlsx" })}`}><Icon.download /> Excel الدفعة</a></td>
-            </tr>
-          ))}
-        </Table>
+        <BatchPick base={`/api/export/cycle${qs({ m, kind, format: "xlsx" })}`}
+          batches={batches.map((b) => ({ id: b.id, code: b.code, count: b.count, total: money(b.total), by: names.name(b.userId), at: fmtTs(b.createdAt) }))} />
       </div>
     </>
   );
