@@ -91,16 +91,15 @@ export default async function OpsPage({ searchParams }: { searchParams: SP }) {
                     <Submit className="btn secondary small" name="status" value="done" pendingText="…">تم</Submit>
                   </ActionForm>
                 )}
-                {can(u, "return") && o.status === "done" && (
-                  <details><summary className="muted" style={{ cursor: "pointer" }}>إرجاع</summary>
-                    <ActionForm action={returnOperation} className="inline" feedbackTop={false}><input type="hidden" name="id" value={o.id} /><input name="note" placeholder="السبب" required style={{ width: 140 }} /><Submit className="btn danger small" pendingText="…">إرجاع</Submit></ActionForm>
-                    {undoable(o) && (
+                {can(u, "return") && (o.status === "done" || undoable(o)) && (
+                  <details><summary className="muted" style={{ cursor: "pointer" }}>إرجاع / تراجع</summary>
+                    {o.status === "done" && <ActionForm action={returnOperation} className="inline" feedbackTop={false}><input type="hidden" name="id" value={o.id} /><input name="note" placeholder="السبب" required style={{ width: 140 }} /><Submit className="btn danger small" pendingText="…">إرجاع للتصحيح</Submit></ActionForm>}
+                    {undoable(o) ? (
                       <ActionForm action={undoOperation} className="inline" feedbackTop={false}>
                         <input type="hidden" name="id" value={o.id} /><input name="note" placeholder="سبب التراجع (اختياري)" style={{ width: 160 }} />
-                        <ConfirmSubmit className="btn secondary small" confirmText={`تراجع كامل عن «${o.type}»؟ الحالة هترجع زي ما كانت قبلها والعملية هتتشال من السجل.`}>↩️ تراجع كامل (كأنها ماتعملتش)</ConfirmSubmit>
+                        <ConfirmSubmit className="btn secondary small" confirmText={`تراجع كامل عن «${o.type}»؟ كل اللي اتغيّر معاها (الحالة / القرار / الاستحقاقات / المهام) هيرجع زي ما كان قبلها والعملية هتتشال من السجل.`}>↩️ تراجع كامل (كأنها ماتعملتش)</ConfirmSubmit>
                       </ActionForm>
-                    )}
-                    {!undoable(o) && o.auto && <span className="cell-sub muted">«إرجاع» بيفتح العملية بس؛ التراجع الكامل مش متاح للنوع ده.</span>}
+                    ) : <span className="cell-sub muted">العملية دي اتسجلت قبل تفعيل التراجع الكامل لكل الأنواع — «إرجاع» بيفتحها للتصحيح بس.</span>}
                   </details>
                 )}
               </td>

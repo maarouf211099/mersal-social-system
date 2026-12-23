@@ -4,7 +4,7 @@ import { userNames } from "@/lib/users";
 import { syncConfirmTasks } from "@/lib/confirm-tasks";
 import { ALL_MONTHS, dataFilter, dataList } from "@/lib/data-list";
 import { fmtMonth } from "@/lib/months";
-import { fmtTs } from "@/lib/format";
+import { fmtDate, fmtTs, money } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { CaseLink, PageHead, Table } from "@/components/ui";
 import { AutoSubmitSelect, MonthSelect } from "@/components/client";
@@ -52,13 +52,18 @@ export default async function DataPage({ searchParams }: { searchParams: SP }) {
         <a className="btn secondary auto" href={`/api/export/data${qs({ ...keep, view, format: "xlsx" })}`}><Icon.download /> تصدير Excel</a>
       </form>
       <div className="card">
-        <Table wide heads={["الحالة", "رقم الهاتف", "الناقص", "الخدمات المستنية", "محاولات الاتصال", "المسؤول", ""]} empty="مفيش حالات في القائمة دي.">
+        <Table wide heads={["الحالة", "رقم الهاتف", "الناقص", "القرار والخدمة", "محاولات الاتصال", "المسؤول", ""]} empty="مفيش حالات في القائمة دي.">
           {rows.map((r) => (
             <tr key={r.code}>
               <td className="nowrap"><CaseLink code={r.code} name={r.name} /></td>
               <td>{r.phone ? <span className="num">{r.phone}</span> : <span className="miss">ناقص</span>}</td>
               <td>{r.missing.map((x) => <span key={x} className="miss" style={{ margin: "0 0 3px 4px" }}>{x}</span>)}</td>
-              <td>{r.ents.map((e) => <span key={e.id} className="line-item">{e.serviceName}{isAll ? <small> · {fmtMonth(e.month)}</small> : e.month !== m && <small> · مؤجل من {fmtMonth(e.month)}</small>}</span>)}</td>
+              <td>{r.ents.map((e) => (
+                <span key={e.id} className="dec-cell">
+                  <b>{e.serviceName}</b>{e.line.beneficiary ? ` · ${e.line.beneficiary}` : ""} · <span className="num">{money(Number(e.line.amount))}</span> ج{isAll ? <small className="muted"> · {fmtMonth(e.month)}</small> : e.month !== m && <small className="muted"> · مؤجل من {fmtMonth(e.month)}</small>}
+                  <small className="muted" style={{ display: "block" }}>قرار <Link href={`/decisions/${e.line.decision.id}`} className="num">{e.line.decision.no}</Link> · {fmtDate(e.line.decision.issueDate)} · {fmtMonth(e.line.startMonth)} ← {fmtMonth(e.line.endMonth)}</small>
+                </span>
+              ))}</td>
               <td className="nowrap"><b style={{ color: r.tries >= 3 ? "var(--bad)" : undefined }}>{r.tries}/3</b> بدون رد{r.lastTry && <span className="cell-sub">آخر محاولة {fmtTs(r.lastTry)}</span>}</td>
               <td>{r.assignee ? names.name(r.assignee) : <span className="muted">غير مسندة</span>}</td>
               <td className="nowrap"><Link className="btn primary small" href={`/cycle/${r.ents[0].id}`}><Icon.phone /> المكالمة واستكمال البيانات</Link></td>

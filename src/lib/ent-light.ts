@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { addMonths } from "./months";
 import { recvMissing } from "./recv";
-import { stageOf, transferredAmount, type Kind, type Stage } from "./stage";
+import { effStopped, stageOf, transferredAmount, type Kind, type Stage } from "./stage";
 import type { PrevEnt } from "./entitlements";
 
 /**
@@ -29,7 +29,7 @@ type Row = {
   id: string; month: string; lineId: string; caseCode: string; decisionId: string; amount: number; needsConfirm: boolean; confirmedAt: Date | null;
   holdApprovedAt: Date | null; sentAt: Date | null; legacySent: boolean; followResult: string; stuckReason: string; stoppedAt: Date | null; stoppedReason: string;
   settledHow: string | null; deferredAt: Date | null; notPaidReason: string; sentById: string | null; confirmedById: string | null; createdAt: Date;
-  trUserId: string | null; trCreatedAt: Date | null; lastAttemptAt: Date | null; attemptUsers: string[]; decisionStatus: string;
+  trUserId: string | null; trCreatedAt: Date | null; lastAttemptAt: Date | null; attemptUsers: string[]; decisionStatus: string; lineStatus: string; lineStoppedAt: Date | null;
   recvMethod: string; recvName: string; recvPhone: string; recvIdNo: string; residencyStatus: string; residencyExpiry: string; confirmCall: boolean; hasOv: boolean;
   kind: string; needsFollow: boolean; serviceName: string; serviceId: string; caseName: string; casePhone: string;
   trAmount: number | null; trDate: Date | null; refundTotal: number; unanswered: number;
@@ -38,7 +38,7 @@ type Row = {
 const SELECT = Prisma.sql`
   SELECT e.id, e.month, e."lineId", e."caseCode", e."decisionId", e.amount::float8 AS amount, e."needsConfirm", e."confirmedAt", e."holdApprovedAt",
     e."sentAt", e."legacySent", e."followResult"::text AS "followResult", e."stuckReason", e."stoppedAt", e."stoppedReason", e."settledHow"::text AS "settledHow", e."deferredAt",
-    e."notPaidReason", e."sentById", e."confirmedById", e."createdAt", t."userId" AS "trUserId", t."createdAt" AS "trCreatedAt", d.status::text AS "decisionStatus",
+    e."notPaidReason", e."sentById", e."confirmedById", e."createdAt", t."userId" AS "trUserId", t."createdAt" AS "trCreatedAt", d.status::text AS "decisionStatus", l.status::text AS "lineStatus", COALESCE(l."stoppedAt", d."stoppedAt") AS "lineStoppedAt",
     (SELECT MAX(a."createdAt") FROM "ContactAttempt" a WHERE a."entitlementId" = e.id AND a.kind = 'follow' AND a.voided = false) AS "lastAttemptAt",
     ARRAY(SELECT DISTINCT a."userId" FROM "ContactAttempt" a WHERE a."entitlementId" = e.id AND a.kind = 'follow' AND a.voided = false AND a."userId" IS NOT NULL) AS "attemptUsers",
     COALESCE(e.override->>'recvMethod', l."recvMethod") AS "recvMethod", COALESCE(e.override->>'recvName', l."recvName") AS "recvName",
@@ -61,12 +61,14 @@ function calc(r: Row, followDays: number) {
   const recv = { phone: r.casePhone, recvPhone: r.recvPhone, recvName: r.recvName, recvIdNo: r.recvIdNo, residencyStatus: r.residencyStatus, residencyExpiry: r.residencyExpiry, confirmCall: r.confirmCall };
   const missing = recvMissing(recv, kind);
   const transfer = r.trAmount != null && r.trDate ? { amount: r.trAmount, date: r.trDate } : null;
+  const stopped = effStopped({ stoppedAt: r.stoppedAt, sentAt: r.sentAt, legacySent: r.legacySent, lineStatus: r.lineStatus, decisionStatus: r.decisionStatus, lineStoppedAt: r.lineStoppedAt });
   const stage = stageOf({
     kind, needsFollow: r.needsFollow, amount: r.amount, needsConfirm: r.needsConfirm, confirmedAt: r.confirmedAt, holdApprovedAt: r.holdApprovedAt,
-    sentAt: r.sentAt, legacySent: r.legacySent, followResult: r.followResult as never, stuckReason: r.stuckReason, stoppedAt: r.stoppedAt,
+    sentAt: r.sentAt, legacySent: r.legacySent, followResult: r.followResult as never, stuckReason: r.stuckReason,
+    stoppedAt: stopped,
     transfer, refundTotal: r.refundTotal, unanswered: r.unanswered, prevResolved: null, followDays, missing: missing.length > 0,
   });
-  return { kind, missing, stage, transfer };
+  return { kind, missing, stage, transfer, stoppedAt: stopped };
 }
 
 const chunks = <T,>(a: T[], n = 5000) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
@@ -96,7 +98,7 @@ export async function loadLight(where: Prisma.EntitlementWhereInput, followDays:
     const c = calc(r, followDays);
     return {
       id: r.id, month: r.month, lineId: r.lineId, caseCode: r.caseCode, decisionId: r.decisionId, amountN: r.amount,
-      sentAt: r.sentAt, legacySent: r.legacySent, stoppedAt: r.stoppedAt, stoppedReason: r.stoppedReason, deferredAt: r.deferredAt,
+      sentAt: r.sentAt, legacySent: r.legacySent, stoppedAt: c.stoppedAt, stoppedReason: r.stoppedReason || (c.stoppedAt ? "القرار / الخدمة اتوقفت" : ""), deferredAt: r.deferredAt,
       followResult: r.followResult, settled: !!r.settledHow, transferred: !!c.transfer,
       transferredN: transferredAmount({ transfer: c.transfer, legacySent: r.legacySent, kind: c.kind, amount: r.amount }),
       notPaidReason: r.notPaidReason, stuckReason: r.stuckReason, lastAt: r.lastAttemptAt ?? r.trCreatedAt ?? r.sentAt ?? r.createdAt,

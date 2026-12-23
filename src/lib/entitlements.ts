@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { addMonths } from "./months";
 import { ovOf, pickRecv, recvMissing, type OvFields } from "./recv";
-import { isResolved, netReceived, stageOf, transferredAmount, type Kind, type Stage } from "./stage";
+import { effStopped, isResolved, netReceived, stageOf, transferredAmount, type Kind, type Stage } from "./stage";
 
 export const ENT_INCLUDE = {
   line: { include: { service: true, decision: { select: { id: true, no: true, status: true, text: true, issueDate: true } } } },
@@ -50,7 +50,9 @@ function compute(raw: Core, prevResolved: boolean | null, followDays: number) {
   const stage = stageOf({
     kind, needsFollow: raw.line.service.needsFollow, amount: amountN, needsConfirm: raw.needsConfirm, confirmedAt: raw.confirmedAt,
     holdApprovedAt: raw.holdApprovedAt, sentAt: raw.sentAt, legacySent: raw.legacySent, followResult: raw.followResult,
-    stuckReason: raw.stuckReason, stoppedAt: raw.stoppedAt, transfer, refundTotal, unanswered, prevResolved, followDays,
+    stuckReason: raw.stuckReason, transfer, refundTotal, unanswered, prevResolved, followDays,
+    stoppedAt: effStopped({ stoppedAt: raw.stoppedAt, sentAt: raw.sentAt, legacySent: raw.legacySent, lineStatus: (raw.line as { status?: string }).status,
+      decisionStatus: (raw.line as { decision?: { status?: string } }).decision?.status, lineStoppedAt: (raw.line as { stoppedAt?: Date | null }).stoppedAt }),
     missing: missing.length > 0,
   });
   return { kind, amountN, refundTotal, unanswered, transfer, missing, stage };

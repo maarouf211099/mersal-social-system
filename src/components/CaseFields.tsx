@@ -67,20 +67,34 @@ export function CaseFields({ c, part = "all", withCode }: { c?: Partial<Case>; p
 }
 
 type RecvV = { recvMethod?: string; recvName?: string; recvPhone?: string; recvIdNo?: string; recvBranch?: string; idExpiry?: string; residencyStatus?: string; residencyExpiry?: string };
+type Kind = "financial" | "card" | "in_kind" | "service";
 
-/** بيانات الاستلام لخدمة واحدة (prefix لما الفورم فيه أكتر من خدمة) */
-export function RecvFields({ v, prefix = "" }: { v?: RecvV; prefix?: string }) {
+/** الخانات اللي بتظهر لكل نوع خدمة (والمطلوب منها بنجمة) — غيرها مابيظهرش ومابيتلمسش */
+const KIND_FIELDS: Record<Kind, { show: string[]; req: string[] }> = {
+  financial: { show: ["recvMethod", "recvName", "recvPhone", "recvIdNo", "idExpiry", "residencyStatus", "residencyExpiry", "recvBranch"], req: ["recvName", "recvIdNo", "residencyStatus"] },
+  card: { show: ["recvMethod", "recvName", "recvPhone"], req: [] },
+  in_kind: { show: ["recvMethod", "recvName", "recvPhone", "recvBranch"], req: ["recvName"] },
+  service: { show: ["recvMethod", "recvName", "recvPhone", "recvBranch"], req: ["recvName"] },
+};
+
+/** بيانات الاستلام لخدمة واحدة (prefix لما الفورم فيه أكتر من خدمة).
+ *  kind: نوع الخدمة ← الخانات الخاصة بيها بس · methods: طرق الاستلام المتاحة للخدمة (فاضية = كل الطرق) */
+export function RecvFields({ v, prefix = "", kind, methods }: { v?: RecvV; prefix?: string; kind?: Kind | string; methods?: string[] }) {
   const n = (k: string) => prefix + k;
+  const cfg = KIND_FIELDS[(kind as Kind)] ?? KIND_FIELDS.financial;
+  const on = (k: string) => !kind || cfg.show.includes(k);
+  const lbl = (k: string, t: string) => (kind && cfg.req.includes(k) ? `${t} *` : t);
+  const list = [...new Set([...(methods?.length ? methods : RECV_METHODS), v?.recvMethod ?? ""].filter(Boolean))];
   return (
     <div className="fgrid">
-      <Sel name={n("recvMethod")} label="طريقة الاستلام" list={[...new Set([...RECV_METHODS, v?.recvMethod ?? ""].filter(Boolean))]} v={v?.recvMethod} />
-      <Inp name={n("recvName")} label="اسم المستلم" v={v?.recvName} />
-      <Inp name={n("recvPhone")} label="رقم الاستلام / المحفظة" v={v?.recvPhone} ltr />
-      <Inp name={n("recvIdNo")} label="الرقم القومي / إثبات الشخصية" v={v?.recvIdNo} ltr />
-      <DateInp name={n("idExpiry")} label="انتهاء الرقم القومي" v={v?.idExpiry} />
-      <Sel name={n("residencyStatus")} label="موقف الإقامة" list={[...new Set([...RESIDENCY, v?.residencyStatus ?? ""].filter(Boolean))]} v={v?.residencyStatus} />
-      <DateInp name={n("residencyExpiry")} label="انتهاء الإقامة" v={v?.residencyExpiry} />
-      <Inp name={n("recvBranch")} label="الفرع / مكتب البريد" v={v?.recvBranch} />
+      {on("recvMethod") && <Sel name={n("recvMethod")} label={lbl("recvMethod", "طريقة الاستلام")} list={list} v={v?.recvMethod} />}
+      {on("recvName") && <Inp name={n("recvName")} label={lbl("recvName", "اسم المستلم")} v={v?.recvName} />}
+      {on("recvPhone") && <Inp name={n("recvPhone")} label={kind === "card" ? "رقم الاستلام (الكارت)" : kind && kind !== "financial" ? "رقم تليفون الاستلام" : "رقم الاستلام / المحفظة"} v={v?.recvPhone} ltr />}
+      {on("recvIdNo") && <Inp name={n("recvIdNo")} label={lbl("recvIdNo", "الرقم القومي / إثبات الشخصية")} v={v?.recvIdNo} ltr />}
+      {on("idExpiry") && <DateInp name={n("idExpiry")} label="انتهاء الرقم القومي" v={v?.idExpiry} />}
+      {on("residencyStatus") && <Sel name={n("residencyStatus")} label={lbl("residencyStatus", "موقف الإقامة")} list={[...new Set([...RESIDENCY, v?.residencyStatus ?? ""].filter(Boolean))]} v={v?.residencyStatus} />}
+      {on("residencyExpiry") && <DateInp name={n("residencyExpiry")} label="انتهاء الإقامة (لو لها إقامة / فيزا)" v={v?.residencyExpiry} />}
+      {on("recvBranch") && <Inp name={n("recvBranch")} label={kind && kind !== "financial" ? "مكان الاستلام / الفرع" : "الفرع / مكتب البريد"} v={v?.recvBranch} />}
     </div>
   );
 }

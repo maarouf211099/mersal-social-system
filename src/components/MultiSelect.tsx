@@ -19,14 +19,14 @@ function readOptions(children: ReactNode): { opts: Opt[]; all: string } {
 const fold = (s: string) => s.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").toLowerCase();
 
 /** بديل AutoSubmitSelect: نفس الـ<option>، بس تختار أكتر من واحدة (checkboxes) — والفلتر بيتطبق لما القايمة تتقفل أو «تطبيق» */
-export function MultiSelect({ name, defaultValue = "", children, className }: { name: string; defaultValue?: string; children: ReactNode; className?: string }) {
+export function MultiSelect({ name, defaultValue = "", children, className, autoSubmit = true }: { name: string; defaultValue?: string; children: ReactNode; className?: string; autoSubmit?: boolean }) {
   const { opts, all } = useMemo(() => readOptions(children), [children]);
   const [sel, setSel] = useState<string[]>(() => vals(defaultValue));
   const [q, setQ] = useState("");
   const start = useRef(vals(defaultValue).join(MULTI_SEP));
   const ref = useRef<HTMLDetailsElement>(null);
   const value = sel.join(MULTI_SEP);
-  const submit = () => { if (value !== start.current) { start.current = value; ref.current?.closest("form")?.requestSubmit(); } };
+  const submit = () => { if (autoSubmit && value !== start.current) { start.current = value; ref.current?.closest("form")?.requestSubmit(); } };
   const labels = sel.map((v) => opts.find((o) => o.value === v)?.label ?? v);
   const summary = !sel.length ? all : sel.length <= 2 ? labels.join(" + ") : `${labels[0]} + ${sel.length - 1} كمان`;
   const shown = q ? opts.filter((o) => sel.includes(o.value) || fold(o.label).includes(fold(q))) : opts;

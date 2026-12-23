@@ -170,11 +170,14 @@ export async function undoOperation(_p: State, f: FormData): Promise<State> {
     const o = await prisma.operation.findUnique({ where: { id } });
     if (!o) fail("العملية مش موجودة (يمكن اتراجع عنها قبل كده).");
     let msg = "";
+    let gone = 0;
     await prisma.$transaction(async (tx) => {
       msg = await undoOp(tx, o!);
-      await tx.operation.delete({ where: { id: o!.id } });
+      // العمليات اللي اتسجلت في نفس الحفظ (زي تأكيد قرار لجنة فيه أكتر من خدمة) بتتشال معاها
+      gone = o!.txid != null ? (await tx.operation.deleteMany({ where: { txid: o!.txid, id: { not: o!.id } } })).count : 0;
+      await tx.operation.deleteMany({ where: { id: o!.id } });
       await logAudit(tx, u.id, "op_undone", o!.caseCode || o!.dept || o!.type, { note, op: { type: o!.type, caseCode: o!.caseCode, dept: o!.dept, result: o!.result, notes: o!.notes, ref: o!.ref, count: o!.count, userId: o!.userId, date: o!.date, createdAt: o!.createdAt }, done: msg });
     }, { timeout: 30_000 });
-    return `تم التراجع عن «${o!.type}»: ${msg}`;
+    return `تم التراجع عن «${o!.type}»: ${msg}${gone ? ` (واتشال معاها ${gone} عملية اتسجلت في نفس الوقت)` : ""}`;
   });
 }

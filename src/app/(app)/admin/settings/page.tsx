@@ -2,16 +2,19 @@ import { requirePageUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getSettings } from "@/lib/settings";
 import { userNames } from "@/lib/users";
-import { CYCLE_LABELS, KIND_LABELS, POLICY_LABELS, TEAMS } from "@/lib/constants";
+import { CYCLE_LABELS, KIND_LABELS, POLICY_LABELS, RECV_METHODS, TEAMS } from "@/lib/constants";
+import { recvMethodsMap } from "@/lib/recv-methods";
+import { MultiSelect } from "@/components/MultiSelect";
 import { saveOpType, saveService, saveSettings } from "@/actions/admin";
 import { PageHead, Table } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 
 export default async function SettingsPage() {
   await requirePageUser({ perm: "admin" });
-  const [st, services, opTypes, names, used] = await Promise.all([
+  const [st, services, opTypes, names, used, methodsMap] = await Promise.all([
     getSettings(), prisma.service.findMany({ orderBy: { sort: "asc" } }), prisma.opType.findMany({ orderBy: [{ team: "asc" }, { sort: "asc" }] }), userNames(),
     prisma.decisionLine.groupBy({ by: ["serviceId"], _count: true }),
+    recvMethodsMap(),
   ]);
   const people = (name: string, v: string) => <select name={name} defaultValue={v}><option value="">بدون (يسندها المشرف)</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>;
   const kindOpts = Object.entries(KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>);
@@ -44,7 +47,7 @@ export default async function SettingsPage() {
         </ActionForm>
       </div>
 
-      <div className="section-title"><h2>أنواع الخدمات</h2><span className="muted">«متابعة بعد التسليم» تحدد هل الخدمة تحتاج مكالمة متابعة لاعتبارها مستلمة. اسم الخدمة المستخدمة لا يتغير حفاظاً على التاريخ.</span></div>
+      <div className="section-title"><h2>أنواع الخدمات</h2><span className="muted">«متابعة بعد التسليم» تحدد هل الخدمة تحتاج مكالمة متابعة لاعتبارها مستلمة. «طرق الاستلام» = اللي بيظهر في اختيار طريقة الاستلام للخدمة دي في استكمال البيانات (تلقائي = الطرق المسجلة فعلًا على قرارات الخدمة). اسم الخدمة المستخدمة لا يتغير حفاظاً على التاريخ.</span></div>
       <div className="card">
         <Table heads={["الخدمة", "الإعداد", "قرارات مسجلة"]}>
           {services.map((s) => (
@@ -55,6 +58,7 @@ export default async function SettingsPage() {
                 <select name="cycle" defaultValue={s.cycle} style={{ width: 140 }}>{cycleOpts}</select>
                 <select name="needsFollow" defaultValue={s.needsFollow ? "1" : "0"} style={{ width: 130 }}><option value="1">تحتاج متابعة</option><option value="0">بدون متابعة</option></select>
                 <select name="isActive" defaultValue={s.isActive ? "1" : "0"} style={{ width: 90 }}><option value="1">مفعلة</option><option value="0">موقوفة</option></select>
+                <span style={{ minWidth: 220, display: "inline-block" }}><MultiSelect name="recvMethods" defaultValue={s.recvMethods.join("|")} autoSubmit={false}><option value="">طرق الاستلام: تلقائي{methodsMap.get(s.id)?.length ? ` (${methodsMap.get(s.id)!.join("، ")})` : ""}</option>{RECV_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}</MultiSelect></span>
                 <Submit className="btn secondary small" pendingText="…">حفظ</Submit>
               </ActionForm></td>
               <td>{used.find((x) => x.serviceId === s.id)?._count ?? 0}</td>

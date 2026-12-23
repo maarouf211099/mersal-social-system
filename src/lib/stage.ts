@@ -56,6 +56,14 @@ export function transferredAmount(e: Pick<StageInput, "transfer" | "legacySent" 
   return 0;
 }
 
+/** الاستحقاق اللي ما اتبعتش وقراره أو خدمته مش «مستمرة» = موقوف (حتى لو الإيقاف ماوصلوش) */
+export function effStopped(e: { stoppedAt: Date | null; sentAt: Date | null; legacySent: boolean; lineStatus?: string | null; decisionStatus?: string | null; lineStoppedAt?: Date | null }): Date | null {
+  if (e.stoppedAt) return e.stoppedAt;
+  if (e.sentAt || e.legacySent) return null;
+  const inactive = (e.lineStatus && e.lineStatus !== "active") || (e.decisionStatus && e.decisionStatus !== "active");
+  return inactive ? e.lineStoppedAt ?? new Date(0) : null;
+}
+
 export function stageOf(e: StageInput): Stage {
   const now = e.now ?? new Date();
   if (e.stoppedAt) return "stop";

@@ -25,8 +25,9 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
     const rows = dataFilter(await dataList(dm), { view: extra.view || "all", who: extra.who, svc: extra.svc, tries: extra.tries, q: extra.q });
     const label = isAll ? "كل الشهور" : fmtMonth(m);
     return { name: `استكمال-البيانات-${isAll ? "كل-الشهور" : m}`, title: `مؤسسة مرسال · الإدارة الاجتماعية — استكمال بيانات الاستلام · ${label}${extra.svc ? ` · ${extra.svc}` : ""} · ${rows.length} حالة`,
-      rows: [["الكود", "الاسم", "رقم الهاتف", "الناقص", "الخدمات", "محاولات بدون رد", "آخر محاولة", "المسؤول"],
-        ...rows.map((r) => [r.code, r.name, r.phone, r.missing.join("، "), r.ents.map((e) => e.serviceName + (isAll ? ` (${fmtMonth(e.month)})` : e.month !== m ? ` (مؤجل ${fmtMonth(e.month)})` : "")).join(" + "), r.tries, r.lastTry ? fmtTs(r.lastTry) : "", r.assignee ? names.name(r.assignee) : ""])] };
+      rows: [["الكود", "الاسم", "رقم الهاتف", "الناقص", "الخدمات", "القرار", "محاولات بدون رد", "آخر محاولة", "المسؤول"],
+        ...rows.map((r) => [r.code, r.name, r.phone, r.missing.join("، "), r.ents.map((e) => e.serviceName + (isAll ? ` (${fmtMonth(e.month)})` : e.month !== m ? ` (مؤجل ${fmtMonth(e.month)})` : "")).join(" + "),
+          r.ents.map((e) => `${e.line.decision.no} · ${e.serviceName} ${Number(e.line.amount)} ج · ${fmtMonth(e.line.startMonth)} ← ${fmtMonth(e.line.endMonth)}`).join(" + "), r.tries, r.lastTry ? fmtTs(r.lastTry) : "", r.assignee ? names.name(r.assignee) : ""])] };
   }
   if (kind === "closing") {
     if (extra.view === "closed") {

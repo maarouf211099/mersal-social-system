@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { updateCase } from "@/actions/cases";
 import { ActionForm, Submit } from "@/components/forms";
 import { CaseFields, RecvFields } from "@/components/CaseFields";
+import { recvMethodsMap } from "@/lib/recv-methods";
 import { Badge, PageHead } from "@/components/ui";
 import { addMonths, currentMonth, fmtMonth } from "@/lib/months";
 import { recvMissing } from "@/lib/recv";
@@ -23,6 +24,7 @@ export default async function EditCasePage({ params }: { params: Promise<{ code:
   });
   // مفيش خدمات شغالة: آخر الخدمات المسجلة (عشان لو اتجددت تاخد البيانات الصح)
   const lines = live.length ? live : await prisma.decisionLine.findMany({ where: { caseCode: code }, include: inc, orderBy: [{ endMonth: "desc" }], take: 3 });
+  const methodsMap = await recvMethodsMap();
   return (
     <>
       <PageHead title={`تعديل بيانات ${c.name}`} sub="كل تعديل يُحفظ في سجل التعديلات بالقيمة القديمة والجديدة واسمك ووقت التعديل. لا يؤثر على العمليات السابقة.">
@@ -41,7 +43,7 @@ export default async function EditCasePage({ params }: { params: Promise<{ code:
               <fieldset key={l.id} className="recv-line">
                 <legend>{l.service.name}{l.beneficiary && ` · ${l.beneficiary}`} <span className="muted">· قرار {l.decision.no} · {fmtMonth(l.startMonth)} ← {fmtMonth(l.endMonth)}</span> {miss.length ? <Badge tone="warn">ناقص: {miss.join("، ")}</Badge> : <Badge tone="ok">مكتملة</Badge>}</legend>
                 <input type="hidden" name="recvLines" value={l.id} />
-                <RecvFields v={l} prefix={`r_${l.id}_`} />
+                <RecvFields v={l} prefix={`r_${l.id}_`} kind={l.service.kind} methods={methodsMap.get(l.serviceId)} />
                 {can(u, "decision") ? (
                   <div className="line-dates">
                     <label className="field"><span>من شهر</span><input type="month" name={`d_${l.id}_start`} defaultValue={l.startMonth} /></label>

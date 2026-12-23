@@ -12,6 +12,7 @@ import { confirmCommittee, handleSourceChange, requestCorrection, setLocalLines,
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { RecvFields } from "@/components/CaseFields";
+import { recvMethodsMap } from "@/lib/recv-methods";
 
 const EVENT_LABELS: Record<string, string> = {
   committee_pulled: "اتسحب من مرسال", committee_updated: "اتسحبت نسخة معدّلة", committee_cancelled: "اتلغى في مرسال",
@@ -39,12 +40,13 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
   const { id } = await params;
   const cd = await prisma.committeeDecision.findUnique({ where: { id } });
   if (!cd) notFound();
-  const [plan, names, events, decision, services] = await Promise.all([
+  const [plan, names, events, decision, services, methodsMap] = await Promise.all([
     cd.status === "pending" || cd.status === "correction" ? planOf(cd) : Promise.resolve(null),
     userNames(),
     prisma.auditLog.findMany({ where: { action: { startsWith: "committee_" }, meta: { path: ["ref"], equals: cd.committeeRef } }, orderBy: { createdAt: "desc" }, take: 50 }),
     cd.decisionId ? prisma.decision.findUnique({ where: { id: cd.decisionId }, select: { id: true, no: true, status: true } }) : Promise.resolve(null),
     prisma.service.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true, name: true } }),
+    recvMethodsMap(),
   ]);
   const noLines = noSourceLines(cd);
   const local = cleanLines(cd.localLines);
@@ -138,7 +140,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
             {plan.lines.filter((l) => l.action === "grant").map((l) => (
               <fieldset key={l.i} className="line-box stack-sm">
                 <legend>بيانات الاستلام — {l.service}</legend>
-                <RecvFields v={l.recv ?? undefined} prefix={`r${l.i}_`} />
+                <RecvFields v={l.recv ?? undefined} prefix={`r${l.i}_`} kind={l.svc?.kind} methods={l.svc ? methodsMap.get(l.svc.id) : undefined} />
               </fieldset>
             ))}
             <div className="fgrid">{respSelect(u.id)}</div>

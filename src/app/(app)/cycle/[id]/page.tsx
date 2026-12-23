@@ -16,6 +16,8 @@ import { isoDate } from "@/lib/format";
 import { CaseLink, PageHead, StageBadge } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { CaseFields, RecvFields } from "@/components/CaseFields";
+import { recvMethodsOf } from "@/lib/recv-methods";
+import { DecisionBrief } from "@/components/DecisionBrief";
 import { pickRecv, recvMissing, OV_KEYS } from "@/lib/recv";
 import { CASE_FIELDS } from "@/lib/constants";
 import { Badge } from "@/components/ui";
@@ -45,6 +47,7 @@ export default async function EntitlementPage({ params, searchParams }: { params
     include: { service: { select: { name: true, kind: true } } }, orderBy: { startMonth: "desc" },
   }) : [];
   const today = todayISO();
+  const methods = await recvMethodsOf(e.line.serviceId);
   // بيانات الشهر ده (الحالة/الخدمة + تعديل الشهر لو موجود)
   const effRecv = pickRecv(e.case);
   const effC = { ...c, phone: e.ov.phone ?? c.phone, phone2: e.ov.phone2 ?? c.phone2 };
@@ -116,7 +119,7 @@ export default async function EntitlementPage({ params, searchParams }: { params
             <h3 className="section-title"><span>الهاتف للشهر ده</span></h3>
             <CaseFields c={effC} part="contact" />
             <h3 className="section-title"><span>بيانات الاستلام للشهر ده</span></h3>
-            <RecvFields v={effRecv} />
+            <RecvFields v={effRecv} kind={e.kind} methods={methods} />
             <div className="fgrid">
               <label className="field"><span>المبلغ للشهر ده (القرار: {money(e.line.amount)} ج)</span><input type="number" name="amount" min={0} step="0.01" defaultValue={Number(e.baseAmount)} disabled={!amountEditable} title={e.sentAt ? "المبلغ اتبعت في الدفعة" : undefined} /></label>
               <label className="field grow"><span>سبب التعديل</span><input name="note" placeholder="مثال: المستلم الشهر ده أخو الحالة" /></label>
@@ -129,6 +132,8 @@ export default async function EntitlementPage({ params, searchParams }: { params
       {/* ── الإجراء المطلوب حسب المرحلة ── */}
       {e.stage === "missing" && can(u, "confirm") && (
         <div className="card" id="month-edit"><div className="card-title"><h2>مكالمة استكمال بيانات الاستلام</h2></div>
+          <h3 className="section-title"><span>القرار اللي بتستكملي له البيانات</span></h3>
+          <DecisionBrief l={{ ...e.line, decision: e.line.decision }} month={e.month} full />
           {e.missing.length > 0 && <div className="alert warn">ناقص: <b>{e.missing.join("، ")}</b>. الحالة مش هتتبعت ولا هتنزل المتابعة لحد ما تكمل.</div>}
           <ActionForm action={confirmData}>
             <input type="hidden" name="entId" value={e.id} />
@@ -141,7 +146,7 @@ export default async function EntitlementPage({ params, searchParams }: { params
             <h3 className="section-title"><span>هاتف الحالة</span></h3>
             <CaseFields c={effC} part="contact" />
             <h3 className="section-title"><span>بيانات الاستلام لخدمة «{e.serviceName}»{e.line.beneficiary ? ` · ${e.line.beneficiary}` : ""}</span></h3>
-            <RecvFields v={effRecv} />
+            <RecvFields v={effRecv} kind={e.kind} methods={methods} />
             {others.length > 0 && (
               <fieldset className="recv-line">
                 <legend>نفس بيانات الاستلام دي لخدمات تانية للحالة؟ <span className="muted">(علّم بس لو نفس المستلم ونفس طريقة الاستلام)</span></legend>

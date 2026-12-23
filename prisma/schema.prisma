@@ -116,6 +116,7 @@ model Service {
   kind        ServiceKind
   cycle       ServiceCycle
   needsFollow Boolean        @default(true) // يحتاج مكالمة متابعة لاعتباره مستلم
+  recvMethods String[]       @default([]) // طرق الاستلام المتاحة للخدمة (فاضية = من القرارات المسجلة للخدمة)
   isActive    Boolean        @default(true)
   sort        Int            @default(0)
   lines       DecisionLine[]
@@ -458,6 +459,8 @@ model Operation {
   extCode       String       @default("") // كود مش مسجل في النظام (استفسار / طلب جديد)
   caseName      String       @default("") // اسم الحالة لو الكود مش مسجل
   cost          Decimal?     @db.Decimal(12, 2) // تكلفة الخدمة المسلّمة (للتقارير)
+  // رقم الـtransaction اللي العملية اتسجلت فيها (القاعدة بتحطه لوحدها) ← «تراجع كامل» بيرجّع كل اللي اتغيّر فيها من RowChange
+  txid          BigInt?      @default(dbgenerated("txid_current()"))
   case          Case?        @relation(fields: [caseCode], references: [code])
   attachments   Attachment[]
 
@@ -465,6 +468,25 @@ model Operation {
   @@index([userId, date])
   @@index([caseCode])
   @@index([extCode])
+  @@index([txid])
+}
+
+/// سجل تغييرات الصفوف (triggers في القاعدة — migration 20261223100000_row_journal): كل إضافة/تعديل/مسح في جداول الشغل
+/// بقيمته قبل وبعد ورقم الـtransaction — «تراجع كامل» عن أي عملية بيرجّع منه. بيتمسح بعد 120 يوم.
+model RowChange {
+  id    BigInt   @id @default(autoincrement())
+  txid  BigInt
+  tbl   String
+  pkCol String
+  pk    String
+  op    String   @db.Char(1)
+  old   Json?
+  new   Json?
+  at    DateTime @default(now())
+
+  @@index([txid])
+  @@index([tbl, pk, id])
+  @@index([at])
 }
 
 // ───────────── العيني (مستقل عن دورة الصرف) ─────────────

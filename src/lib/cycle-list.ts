@@ -14,13 +14,14 @@ import { fmtTs } from "./format";
 export const ACTIVE_SERVICE = { line: { status: "active" as const, stoppedAt: null, decision: { status: "active" as const } } };
 
 /**
- * استحقاقات الشهر + المؤجل: أي شهر سابق (لحد 3 شهور) ما اتبعتش ولا اتوقف — بيظهر في دفعة الشهر الجديد ويتشغّل عليه عادي.
+ * استحقاقات الشهر (كلها — الموقوف بيظهر «موقوف») + المؤجل: أي شهر سابق (لحد 3 شهور) ما اتبعتش ولا اتوقف — بيظهر في دفعة الشهر الجديد ويتشغّل عليه عادي.
  * اللي اتبعت فعلاً بيفضل ظاهر حتى لو القرار اتغيرت حالته بعدين (عشان المتابعة والتاريخ).
  */
 export function monthWithDeferred(m: string): Prisma.EntitlementWhereInput {
   return {
     OR: [
-      { month: m, OR: [{ sentAt: { not: null } }, { legacySent: true }, ACTIVE_SERVICE] },
+      // استحقاق الشهر جوه مدة القرار بيفضل ظاهر في دورته حتى لو القرار / الخدمة اتوقفت بعدين — بيظهر «موقوف» بسببه ومابيتبعتش
+      { month: m },
       { month: { lt: m, gte: addMonths(m, -3) }, sentAt: null, legacySent: false, stoppedAt: null, ...ACTIVE_SERVICE },
     ],
   };

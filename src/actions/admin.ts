@@ -1,4 +1,7 @@
 "use server";
+import { vals } from "@/lib/multi";
+import { RECV_METHODS } from "@/lib/constants";
+import { clearRecvMethods } from "@/lib/recv-methods";
 
 import { syncInKind } from "@/lib/inkind";
 import bcrypt from "bcryptjs";
@@ -85,16 +88,18 @@ export async function saveService(_p: State, f: FormData): Promise<State> {
   return run("admin", async (u) => {
     const id = str(f, "id"), name = str(f, "name");
     const kind = str(f, "kind") as any, cycle = str(f, "cycle") as any, needsFollow = str(f, "needsFollow") === "1", isActive = str(f, "isActive") !== "0";
+    const recvMethods = vals(str(f, "recvMethods")).filter((m) => RECV_METHODS.includes(m));
     if (!["financial", "card", "in_kind", "service"].includes(kind) || !["monthly", "once", "coverage"].includes(cycle)) fail("اختار الفئة والدورة.");
     if (id) {
       const old = await prisma.service.findUniqueOrThrow({ where: { id } });
-      await prisma.service.update({ where: { id }, data: { kind, cycle, needsFollow, isActive } }); // الاسم لا يتغير حفاظاً على التاريخ
-      await prisma.auditLog.create({ data: { userId: u.id, action: "service_updated", target: old.name, meta: { old, new: { kind, cycle, needsFollow, isActive } } } });
+      await prisma.service.update({ where: { id }, data: { kind, cycle, needsFollow, isActive, ...(f.has("recvMethods") ? { recvMethods } : {}) } }); // الاسم لا يتغير حفاظاً على التاريخ
+      await prisma.auditLog.create({ data: { userId: u.id, action: "service_updated", target: old.name, meta: { old, new: { kind, cycle, needsFollow, isActive, recvMethods } } } });
     } else {
       if (!name) fail("اكتب اسم الخدمة.");
-      await prisma.service.create({ data: { name, kind, cycle, needsFollow, sort: 1000 } });
+      await prisma.service.create({ data: { name, kind, cycle, needsFollow, recvMethods, sort: 1000 } });
       await prisma.auditLog.create({ data: { userId: u.id, action: "service_created", target: name } });
     }
+    clearRecvMethods();
     return "تم حفظ الخدمة.";
   });
 }

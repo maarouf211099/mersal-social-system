@@ -362,6 +362,10 @@ table.grouped tbody:hover td[rowspan] { background: #eff8f8; }
 .line-item { display: block; color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
 .line-item + .line-item { margin-top: 2px; }
 .line-item small { color: var(--muted); font-size: 11.5px; }
+.dec-brief { border: 1px solid var(--line, #d9e0e6); border-inline-start: 3px solid var(--accent, #0f766e); border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; display: grid; gap: 2px; font-size: 13.5px; background: var(--surface-2, transparent); }
+.dec-brief + .dec-brief { margin-top: -4px; }
+.dec-cell { display: block; font-size: 12.5px; white-space: nowrap; }
+.dec-cell + .dec-cell { margin-top: 4px; }
 .pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 14px; }
 .table-wrap + .pager { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
 .pager .muted { margin-inline-end: auto; font-size: 12.5px; }

@@ -1,9 +1,11 @@
-// ↩️ «تراجع كامل» عن عملية تلقائية: الحالة / الاستحقاق بيرجعوا زي ما كانوا قبلها والعملية نفسها بتتشال (كأنها ماتعملتش).
-// مش كل الأنواع ينفع فيها ده — اللي بيغيّر بيانات حالة أو قرار بيترجع بـ«إرجاع للتصحيح» زي الأول.
+// ↩️ «تراجع كامل» عن أي عملية: كل اللي اتغيّر معاها (الحالة / القرار / الاستحقاقات / المهام…) بيرجع زي ما كان والعملية بتتشال (كأنها ماتعملتش).
+// العمليات الجديدة (ليها txid) ← من سجل تغييرات الصفوف RowChange (journal_undo في القاعدة) — أي نوع.
+// العمليات اللي اتسجلت قبل السجل ← المنطق القديم للأنواع اللي كان بيدعمها (legacyUndoOp).
 import "server-only";
 import type { Operation, Prisma } from "@prisma/client";
 import { AUTO_OPS } from "./constants";
 import { fail } from "./action";
+import { JOURNAL_DAYS } from "./journal";
 
 type Tx = Prisma.TransactionClient;
 const WINDOW_BEFORE = 15_000, WINDOW_AFTER = 5_000;
@@ -14,8 +16,14 @@ export const SKIP_TASK_PREFIX = "أُلغيت: لم يُسلَّم هذا الش
 const DEFER = "تأجيل صرف للشهر القادم", SKIP = "عدم تسليم هذا الشهر";
 const SEND_TYPES: string[] = [AUTO_OPS.send, AUTO_OPS.sendCard, AUTO_OPS.sendInKind, AUTO_OPS.serviceDone];
 
+const fromJournal = (op: Pick<Operation, "txid" | "createdAt">) => op.txid != null && Date.now() - op.createdAt.getTime() < JOURNAL_DAYS * 864e5;
+
 /** ينفع «تراجع كامل» للعملية دي؟ (للعرض بس — التنفيذ بيتحقق تاني) */
-export function undoable(op: Pick<Operation, "auto" | "type" | "result" | "status">): boolean {
+export function undoable(op: Pick<Operation, "auto" | "type" | "result" | "status" | "txid" | "createdAt">): boolean {
+  if (fromJournal(op)) return true;
+  return legacyUndoable(op);
+}
+function legacyUndoable(op: Pick<Operation, "auto" | "type" | "result" | "status">): boolean {
   if (!op.auto || op.status !== "done") return false;
   if (op.type === AUTO_OPS.follow || op.type === AUTO_OPS.transfer || op.type === DEFER || op.type === SKIP || SEND_TYPES.includes(op.type)) return true;
   return op.type === AUTO_OPS.confirm && op.result.startsWith("لم يرد");
@@ -45,9 +53,50 @@ async function recomputeFollow(tx: Tx, entId: string, prevResult: string) {
 
 const FOLLOW_LABEL: Record<string, string> = { none: "لسه متابعة مفتوحة", received: "تم الصرف", not_received: "لم يتم الصرف", no_answer: "3 محاولات بدون رد" };
 
+const TBL: Record<string, string> = {
+  Case: "حالة", CaseChange: "سجل تعديل", Decision: "قرار", DecisionLine: "خدمة في قرار", PaymentBatch: "دفعة", Entitlement: "استحقاق",
+  Transfer: "تحويل", ContactAttempt: "مكالمة", Refund: "استرداد", Task: "مهمة", InKindItem: "عيني", InKindEvent: "حركة عيني",
+  CommitteeDecision: "قرار لجنة", ServiceExclusion: "استبعاد خدمة", Attachment: "مرفق",
+};
+const countsText = (m: Record<string, number> | undefined) => Object.entries(m ?? {}).map(([t, n]) => `${n} ${TBL[t] ?? t}`).join("، ");
+type JResult = { conflicts: { tbl: string; txid: string | number | null; at?: string; old?: boolean; exists?: boolean }[]; cascade: Record<string, number>; changes: Record<string, number>; applied: boolean };
+const DERIVED = [AUTO_OPS.generate];
+const fmtAt = (d: Date | string) => new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+
+/** فحص من غير تنفيذ (للتأكيد قبل التراجع): هيرجع إيه + العمليات اللي معاها في نفس الحفظ */
+export async function undoPreview(tx: Tx, op: Operation) {
+  if (!fromJournal(op)) return null;
+  const [r] = await tx.$queryRaw<{ j: JResult }[]>`SELECT journal_undo(${op.txid}::bigint, false, ${DERIVED}::text[]) AS j`;
+  return r.j;
+}
+
+async function journalUndo(tx: Tx, op: Operation): Promise<string> {
+  const [r] = await tx.$queryRaw<{ j: JResult }[]>`SELECT journal_undo(${op.txid}::bigint, true, ${DERIVED}::text[]) AS j`;
+  const j = r.j;
+  if (j.conflicts.length) {
+    const ids = [...new Set(j.conflicts.map((c) => c.txid).filter((x) => x != null).map((x) => BigInt(x!)))];
+    const ops = ids.length ? await tx.operation.findMany({ where: { txid: { in: ids } }, select: { txid: true, type: true, result: true, caseCode: true, dept: true, createdAt: true, userId: true } }) : [];
+    const users = new Map((await tx.user.findMany({ where: { id: { in: ops.map((o) => o.userId) } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]));
+    const lines = [...new Set(j.conflicts.map((c) => {
+      const o = c.txid != null ? ops.find((x) => String(x.txid) === String(c.txid)) : null;
+      if (o) return `«${o.type}»${o.caseCode ? ` للحالة ${o.caseCode}` : o.dept ? ` (${o.dept})` : ""} — ${users.get(o.userId) ?? ""} ${fmtAt(o.createdAt)}`;
+      if (c.old) return `بيانات قديمة مربوطة بيها (${TBL[c.tbl] ?? c.tbl}) من قبل تفعيل التراجع`;
+      if (c.exists) return `${TBL[c.tbl] ?? c.tbl} اتسجل تاني بعدها`;
+      return `تعديل على ${TBL[c.tbl] ?? c.tbl}${c.at ? ` ${fmtAt(c.at)}` : ""}`;
+    }))];
+    fail(`مينفعش التراجع الكامل دلوقتي: اتعمل بعدها على نفس البيانات:\n• ${lines.slice(0, 6).join("\n• ")}${lines.length > 6 ? `\n• و${lines.length - 6} كمان` : ""}\nاتراجعي عنهم الأول (من الأحدث للأقدم) وبعدين ارجعي للعملية دي.`);
+  }
+  const ch = countsText(j.changes), cas = countsText(j.cascade);
+  return `${ch ? `رجع ${ch} زي ما كانوا قبلها` : "مفيش بيانات اتغيّرت معاها"}${cas ? ` · واتشال معاها ${cas} اتولّد بعدها ومحدش لمسه` : ""}.`;
+}
+
 /** التنفيذ جوه transaction — بيرجّع وصف اللي اترجع (والعملية بتتشال برّه) */
 export async function undoOp(tx: Tx, op: Operation): Promise<string> {
-  if (!undoable(op)) fail("التراجع الكامل مش متاح لنوع العملية ده — استخدم «إرجاع للتصحيح».");
+  if (fromJournal(op)) return journalUndo(tx, op);
+  if (!legacyUndoable(op)) fail(`العملية دي اتسجلت ${op.txid == null ? "قبل تفعيل التراجع الكامل لكل الأنواع" : `من أكتر من ${JOURNAL_DAYS} يوم`} — استخدمي «إرجاع».`);
+
+  // التحويل (المحمي من المسح) بيتمسح بس جوه التراجع ده
+  await tx.$executeRaw`SELECT set_config('social.undo', '1', true)`;
 
   // 📞 مكالمة متابعة: المكالمة نفسها بتتشال والمرحلة بتتحسب من اللي فاضل
   if (op.type === AUTO_OPS.follow) {

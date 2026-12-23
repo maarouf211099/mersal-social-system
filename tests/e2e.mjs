@@ -389,7 +389,9 @@ await submit("إيقاف المحدد");
 await go(`/data?m=${month}&view=all`);
 const inDataAfter = await p.locator("td", { hasText: "5003" }).count();
 await go(`/cycle?m=${month}`);
-ok(inDataBefore > 0 && inDataAfter === 0 && await p.locator("td", { hasText: "5003" }).count() === 0, "القرار «غلق» بيطلع من استكمال البيانات ودورة الصرف");
+ok(inDataBefore > 0 && inDataAfter === 0, "القرار «غلق» بيطلع من استكمال البيانات");
+const row5003 = p.locator("tr", { has: p.locator("td", { hasText: "5003" }) });
+ok(await row5003.count() > 0 && (await row5003.first().innerText()).includes("موقوف"), "القرار «غلق» بيفضل في دورة الصرف بتاعة شهره (جوه المدة) بس «موقوف» ومابيتبعتش");
 
 // ── دورة الصرف: تأجيل للشهر القادم وعدم التسليم (بسبب) + فلاتر الإقامة وطريقة الاستلام
 await go("/decisions/new");
@@ -796,6 +798,44 @@ if (process.env.DATABASE_URL) {
   ok((await db.qaFinding.findFirst({ where: { caseCode: "7001", itemCode: "ك-06" }, orderBy: { no: "desc" } }))?.status === "recurring", "ملاحظة مغلقة على نفس الحالة والبند ← الجديدة «متكررة»");
   const xl = await p.request.get(BASE + `/api/quality/export?kind=report&m=${month}`);
   ok(xl.status() === 200 && (xl.headers()["content-type"] ?? "").includes("spreadsheet"), "تصدير تحليل الجودة Excel");
+  await db.$disconnect();
+}
+
+// ── ↩️ تراجع كامل عن أي عملية (من سجل تغييرات الصفوف): تعديل بيانات حالة ← تراجع ← البيانات رجعت والعملية اتشالت
+if (process.env.DATABASE_URL) {
+  const { PrismaClient } = createRequire(import.meta.url)("@prisma/client");
+  const db = new PrismaClient();
+  const before = await db.case.findUnique({ where: { code: "5004" } });
+  await go("/cases/5004/edit");
+  await p.locator('input[name="notes"], textarea[name="notes"]').first().fill("ملاحظة للتراجع " + Date.now());
+  await p.getByRole("button", { name: "حفظ التعديلات" }).click(); await p.waitForURL(/\/cases\/5004\?saved/); await p.waitForLoadState("networkidle");
+  const mid = await db.case.findUnique({ where: { code: "5004" } });
+  const op = await db.operation.findFirst({ where: { caseCode: "5004", type: "تحديث بيانات حالة" }, orderBy: { createdAt: "desc" } });
+  const nChg = await db.caseChange.count({ where: { caseCode: "5004" } });
+  ok(mid.notes !== before.notes && !!op?.txid, "تعديل بيانات الحالة اتسجل عملية ليها رقم للتراجع");
+  await go(`/ops?q=5004&m=${month}`);
+  const row = p.locator("tr", { hasText: "تحديث بيانات حالة" }).first();
+  await row.locator("summary").click();
+  p.once("dialog", (d) => d.accept());
+  const msg = await (async () => { const b = await fb(); await row.getByRole("button", { name: /تراجع كامل/ }).click();
+    await p.waitForFunction((x) => { const t = [...document.querySelectorAll(".alert.ok, .alert.bad")].map((e) => e.textContent).join("|"); return t && t !== x; }, b, { timeout: 20000 }).catch(() => {}); return fb(); })();
+  const after = await db.case.findUnique({ where: { code: "5004" } });
+  ok(msg.includes("تم التراجع") && after.notes === before.notes && !(await db.operation.findUnique({ where: { id: op.id } })) && await db.caseChange.count({ where: { caseCode: "5004" } }) < nChg,
+    `التراجع الكامل عن «تحديث بيانات حالة» بيرجّع البيانات وسجل التعديل ويشيل العملية (${msg.slice(0, 120)})`);
+  // تعارض: عملية أحدث على نفس البيانات بتمنع التراجع عن الأقدم لحد ما يتراجع عنها
+  await go("/cases/5004/edit");
+  await p.locator('input[name="notes"], textarea[name="notes"]').first().fill("أول تعديل");
+  await p.getByRole("button", { name: "حفظ التعديلات" }).click(); await p.waitForURL(/\/cases\/5004\?saved/);
+  await go("/cases/5004/edit");
+  await p.locator('input[name="notes"], textarea[name="notes"]').first().fill("تاني تعديل");
+  await p.getByRole("button", { name: "حفظ التعديلات" }).click(); await p.waitForURL(/\/cases\/5004\?saved/);
+  await go(`/ops?q=5004&m=${month}`);
+  const older = p.locator("tr", { hasText: "تحديث بيانات حالة" }).nth(1);
+  await older.locator("summary").click();
+  p.once("dialog", (d) => d.accept());
+  const b2 = await fb(); await older.getByRole("button", { name: /تراجع كامل/ }).click();
+  await p.waitForFunction((x) => { const t = [...document.querySelectorAll(".alert.ok, .alert.bad")].map((e) => e.textContent).join("|"); return t && t !== x; }, b2, { timeout: 20000 }).catch(() => {});
+  ok((await fb()).includes("مينفعش التراجع الكامل") && (await db.case.findUnique({ where: { code: "5004" } })).notes === "تاني تعديل", "التراجع عن عملية بعدها تعديل أحدث على نفس البيانات بيترفض برسالة فيها العملية الأحدث");
   await db.$disconnect();
 }
 
