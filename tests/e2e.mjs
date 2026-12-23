@@ -675,6 +675,11 @@ if (process.env.CASES_MOCK_PORT) {
   await go("/committee");
   ok(await p.locator("tr", { hasText: "#9002" }).count() === 1, "السحب من مرسال الأونلاين: القرارات الجديدة ظهرت في القايمة");
   ok(await p.locator("tr", { hasText: "#9001" }).count() === 1 && (await p.locator("main").innerText()).includes("شهر التنفيذ المستحق"), "القايمة فيها القرار وشهر التنفيذ المستحق");
+  await go(`/committee?from=${prevDay5}&to=${prevDay5}`);
+  const inDay = await p.locator("tr", { hasText: "#9001" }).count();
+  await go(`/committee?from=2020-01-01&to=2020-01-31`);
+  ok(inDay === 1 && await p.locator("tr", { hasText: "#9001" }).count() === 0, "فلتر تاريخ القرار في قرارات اللجنة");
+  await go("/committee");
   await p.locator("tr", { hasText: "#9001" }).getByRole("link", { name: "مراجعة وتأكيد" }).click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
   ok(await p.locator('form input[name="amount"], form input[name="months"], form select[name="svc"], form input[name="issueDate"]').count() === 0, "خانات اللجنة (الخدمة/القيمة/المدة/التاريخ) مش قابلة للتعديل في شاشة التأكيد");
   await p.locator('select[name="r0_recvMethod"]').selectOption("البريد");

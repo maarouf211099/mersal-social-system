@@ -29,6 +29,10 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
   const tab = TABS.find((t) => t.key === one(sp.tab)) ?? TABS[0];
   const q = one(sp.q).trim();
   const miss = one(sp.miss); // «ناقص الخدمات» بس / اللي ليه خدمات بس
+  // فلتر تاريخ القرار (من / إلى)
+  const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const from = isDay(one(sp.from)) ? one(sp.from) : "", to = isDay(one(sp.to)) ? one(sp.to) : "";
+  const dateW = from || to ? { decisionDate: { ...(from ? { gte: new Date(`${from}T00:00:00Z`) } : {}), ...(to ? { lte: new Date(`${to}T00:00:00Z`) } : {}) } } : {};
   // راجعة من التأكيد: القرار اتسجل فين (والقديم بنفس الخدمة اتقفل ولا لأ)
   const doneId = one(sp.done);
   const done = doneId ? await prisma.committeeDecision.findUnique({ where: { id: doneId }, select: { committeeRef: true, caseCode: true, caseName: true, status: true, decisionId: true } }) : null;
@@ -39,7 +43,7 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
   maybeSync().catch(() => {}); // لو آخر سحب عدّى عليه ساعة — في الخلفية
   const [rows, counts, st, names] = await Promise.all([
     prisma.committeeDecision.findMany({
-      where: { status: { in: tab.st }, ...(q ? { OR: [{ caseCode: { contains: q } }, { caseName: { contains: q } }, ...(/^\d+$/.test(q) ? [{ committeeRef: Number(q) }] : [])] } : {}) },
+      where: { status: { in: tab.st }, ...dateW, ...(q ? { OR: [{ caseCode: { contains: q } }, { caseName: { contains: q } }, ...(/^\d+$/.test(q) ? [{ committeeRef: Number(q) }] : [])] } : {}) },
       orderBy: tab.key === "confirmed" ? [{ confirmedAt: "desc" }] : [{ decisionDate: "asc" }, { committeeRef: "asc" }], take: 500,
     }),
     prisma.committeeDecision.groupBy({ by: ["status"], _count: true }),
@@ -80,7 +84,7 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
       )}
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
-          <Link key={t.key} role="tab" href={`/committee${qs({ tab: t.key, q: q || undefined })}`} aria-current={t.key === tab.key ? "page" : undefined}>
+          <Link key={t.key} role="tab" href={`/committee${qs({ tab: t.key, q: q || undefined, from: from || undefined, to: to || undefined })}`} aria-current={t.key === tab.key ? "page" : undefined}>
             {t.label}{n(t.st) > 0 && <span className="count">{n(t.st)}</span>}
           </Link>
         ))}
@@ -89,8 +93,10 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
         <form className="toolbar" action="/committee">
           <input type="hidden" name="tab" value={tab.key} />
           <label className="field grow"><span>بحث</span><input name="q" defaultValue={q} placeholder="كود الحالة / الاسم / رقم القرار في مرسال" /></label>
+          <label className="field"><span>تاريخ القرار من</span><input type="date" name="from" defaultValue={from} max={to || undefined} /></label>
+          <label className="field"><span>إلى</span><input type="date" name="to" defaultValue={to} min={from || undefined} /></label>
           {open && <label className="field"><span>الخدمات</span><AutoSubmitSelect name="miss" defaultValue={miss}><option value="">الكل</option><option value="1">ناقص الخدمات ({missingN})</option><option value="0">ليه خدمات</option></AutoSubmitSelect></label>}
-          <div className="auto"><button className="btn secondary">بحث</button></div>
+          <div className="auto"><button className="btn secondary">بحث</button>{(q || from || to || miss) && <Link className="btn ghost small" href={`/committee${qs({ tab: tab.key })}`}>مسح الفلاتر</Link>}</div>
           <span className="spacer" /><span className="muted"><b>{shown.length}</b> قرار</span>
         </form>
         <Table wide heads={["قرار مرسال", "الحالة", "تاريخ القرار", "من صدوره", "شهر التنفيذ المستحق", "الخدمات", "الوضع", ""]} empty="مفيش قرارات هنا.">
