@@ -17,7 +17,7 @@ import { recvMethodsMap } from "@/lib/recv-methods";
 const EVENT_LABELS: Record<string, string> = {
   committee_pulled: "اتسحب من مرسال", committee_updated: "اتسحبت نسخة معدّلة", committee_cancelled: "اتلغى في مرسال",
   committee_source_changed: "اتعدّل في المصدر بعد التأكيد", committee_confirmed: "اتأكد", committee_correction: "طلب تصحيح للجنة",
-  committee_change_handled: "تم التعامل مع تعديل المصدر", committee_responsible: "تغيير المسؤول", committee_local_lines: "اختيار الخدمات (القرار جه من غير خدمات)",
+  committee_change_handled: "تم التعامل مع تعديل المصدر", committee_responsible: "تغيير المسؤول", committee_local_lines: "اختيار / إضافة خدمات من نص القرار", committee_exclude_backfill: "تسجيل الاستبعاد كقرار في السيستم",
 };
 
 /** خانات اللجنة للقراءة بس (مفيش ولا خانة منهم في الفورم) */
@@ -50,7 +50,8 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
   ]);
   const noLines = noSourceLines(cd);
   const local = cleanLines(cd.localLines);
-  const pickable = noLines && (cd.status === "pending" || cd.status === "correction");
+  // اختيار الخدمات: القرار جه من غير خدمات — أو جه بخدمات وفيه خدمة في نص القرار ناقصة من السطور (الفريق بيضيفها)
+  const pickable = cd.status === "pending" || cd.status === "correction";
   const editable = can(u, "decision");
   const now = snapOf(cd);
   const due = dueMonth(cd.decisionDate);
@@ -85,7 +86,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
           <Table heads={["الخدمة", "الإجراء", "القيمة", "الكمية", "المدة", "التنفيذ", "ملاحظة"]}>
             {plan.lines.map((l) => (
               <tr key={l.i}>
-                <td>{l.service}{!l.svc && <span className="cell-sub"><Badge tone="bad">مش موجودة في السيستم</Badge></span>}{l.overlap && <span className="cell-sub"><Badge tone="info">{l.overlap}</Badge></span>}</td>
+                <td>{l.service}{l.local && !noLines && <span className="cell-sub"><Badge tone="info">مضافة هنا من نص القرار</Badge></span>}{!l.svc && <span className="cell-sub"><Badge tone="bad">مش موجودة في السيستم</Badge></span>}{l.overlap && <span className="cell-sub"><Badge tone="info">{l.overlap}</Badge></span>}</td>
                 <td>{l.action === "exclude" ? <Badge tone="bad">استبعاد</Badge> : "صرف"}</td>
                 <td className="num">{l.amount != null ? money(l.amount) : "—"}</td>
                 <td className="num">{l.qty ?? "—"}</td>
@@ -101,8 +102,10 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
       {pickable && (
         <ActionForm action={setLocalLines}>
           <div className="card stack">
-            <h3 className="section-title"><span>🧩 اختيار الخدمات — القرار جه من اللجنة من غير خدمات اجتماعية</span>{local.length > 0 ? <Badge tone="ok">{local.length} خدمة متختارة</Badge> : <Badge tone="warn">ناقص الخدمات</Badge>}</h3>
-            <div className="alert warn">اللجنة كتبت نوع الخدمة «اجتماعي» من غير ما تحدد الخدمات في مرسال الأونلاين. اقري نص القرار فوق واختاري الخدمة والقيمة والمدة — أو اطلبي تصحيح للجنة. لو اللجنة كتبت الخدمات في مرسال بعدين، هي اللي هتتنفذ واللي هنا هيتشال.</div>
+            <h3 className="section-title"><span>{noLines ? "🧩 اختيار الخدمات — القرار جه من اللجنة من غير خدمات اجتماعية" : "➕ خدمة ناقصة؟ — خدمة في نص القرار ومش في سطور اللجنة"}</span>{local.length > 0 ? <Badge tone="ok">{local.length} خدمة {noLines ? "متختارة" : "مضافة"}</Badge> : noLines ? <Badge tone="warn">ناقص الخدمات</Badge> : null}</h3>
+            {noLines
+              ? <div className="alert warn">اللجنة كتبت نوع الخدمة «اجتماعي» من غير ما تحدد الخدمات في مرسال الأونلاين. اقري نص القرار فوق واختاري الخدمة والقيمة والمدة — أو اطلبي تصحيح للجنة. لو اللجنة كتبت الخدمات في مرسال بعدين، هي اللي هتتنفذ واللي هنا هيتشال.</div>
+              : <div className="muted">لو نص القرار فيه خدمة (صرف أو استبعاد) مش موجودة في الجدول اللي فوق، ضيفيها هنا وهتتنفذ مع خدمات اللجنة. لو اللجنة ضافتها في مرسال بعدين، سطر اللجنة هو اللي بيتنفذ.</div>}
             {cd.localLinesAt && <div className="muted">آخر اختيار: {names.name(cd.localLinesById)} · <span className="num">{fmtTs(cd.localLinesAt)}</span></div>}
             {editable ? (
               <>
@@ -112,7 +115,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
                   <table>
                     <thead><tr><th>الخدمة</th><th>الإجراء</th><th>القيمة (ج)</th><th>الكمية</th><th>المدة بالشهور</th><th>الصنف (للعيني) / ملاحظة</th></tr></thead>
                     <tbody>
-                      {Array.from({ length: Math.min(LOCAL_ROWS, Math.max(local.length + 2, 3)) }, (_, i) => local[i]).map((l, i) => (
+                      {Array.from({ length: Math.min(LOCAL_ROWS, Math.max(local.length + 2, noLines ? 3 : 2)) }, (_, i) => local[i]).map((l, i) => (
                         <tr key={i}>
                           <td style={{ minWidth: 200 }}><select name={`l${i}_service`} defaultValue={l?.service ?? ""}><option value="">—</option>{services.map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}</select></td>
                           <td><select name={`l${i}_action`} defaultValue={l?.action ?? "grant"}><option value="grant">صرف</option><option value="exclude">استبعاد</option></select></td>
@@ -143,6 +146,13 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
                 <RecvFields v={l.recv ?? undefined} prefix={`r${l.i}_`} kind={l.svc?.kind} methods={l.svc ? methodsMap.get(l.svc.id) : undefined} />
               </fieldset>
             ))}
+            {plan.caseExists && plan.lines.some((l) => l.action === "grant") && (
+              <fieldset className="confirm-choice">
+                <legend>الحالة مسجلة قبل كده — بيانات الاستلام القديمة</legend>
+                <label className="check"><input type="radio" name="confirmCall" value="1" defaultChecked /> تنزل «استكمال البيانات» لمكالمة تأكيد <span className="muted">(البيانات القديمة بتفضل زي ما هي، ومش هتتبعت للصرف قبل المكالمة)</span></label>
+                <label className="check"><input type="radio" name="confirmCall" value="0" /> البيانات مؤكدة — مش محتاجة مكالمة <span className="muted">(تطلع للصرف على طول لو مكتملة)</span></label>
+              </fieldset>
+            )}
             <div className="fgrid">{respSelect(u.id)}</div>
             
             <div className="inline"><Submit disabled={plan.problems.length > 0} pendingText="جارٍ التأكيد…">تأكيد</Submit></div>

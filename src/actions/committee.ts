@@ -50,6 +50,9 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
     // بيانات الاستلام لكل خدمة: اللي اقترحه السيستم + اللي الموظفة كتبته
     const recvOf = grants.map((l) => ({ ...(l.recv ?? {}), ...readRecvFields(f, `r${l.i}_`) }));
     const exists = plan.caseExists;
+    const excludes = plan.lines.filter((l) => l.action === "exclude");
+    // الحالة مسجلة قبل كده: تنزل «استكمال البيانات» لمكالمة تأكيد (البيانات القديمة بتفضل زي ما هي) ولا البيانات مؤكدة
+    const confirmCall = exists && str(f, "confirmCall") === "1";
     let decisionId: string | null = null, no = "";
     await prisma.$transaction(async (tx) => {
       // نفس القرار اتأكد من عملية تانية في نفس اللحظة؟
@@ -59,18 +62,27 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
         await tx.case.create({ data: { code: cd.caseCode, name: cd.caseName || cd.caseCode, createdById: u.id, updatedById: u.id } });
         await logAudit(tx, u.id, "case_created", cd.caseCode, { name: cd.caseName, via: "committee", ref: cd.committeeRef });
       }
-      if (grants.length) {
+      // القرار بيتسجل في السيستم بكل خدماته: الصرف «مستمرة» والاستبعاد سطر «استبعاد» (من غير استحقاقات) — عشان القرار يبان في ملف الحالة
+      if (grants.length || excludes.length) {
         no = await nextDecisionNo();
+        const exWhy = `استبعاد بقرار لجنة #${cd.committeeRef}`;
         const d = await tx.decision.create({ data: {
           no, caseCode: cd.caseCode, issueDate: cd.decisionDate!, text: cd.decisionText, createdById: u.id,
           overrideNote: replaced.length ? `قرار لجنة #${cd.committeeRef} — بدل ${[...new Set(replaced.map((x) => x.decisionNo))].join("، ")} (نفس الخدمة)` : "",
-          lines: { create: grants.map((l, k) => ({
-            ...recvOf[k], caseCode: cd.caseCode, serviceId: l.svc!.id, amount: l.amountN, months: l.months, startMonth: l.start!, endMonth: l.end!,
-            note: l.note, mismatchNote: l.months === 0 ? "مرة واحدة (قرار لجنة)" : "",
-          })) },
+          ...(grants.length ? {} : { status: "withdrawn" as const, stopReason: exWhy, stoppedAt: new Date(), stoppedById: u.id }),
+          lines: { create: [
+            ...grants.map((l, k) => ({
+              ...recvOf[k], confirmCall, caseCode: cd.caseCode, serviceId: l.svc!.id, amount: l.amountN, months: l.months, startMonth: l.start!, endMonth: l.end!,
+              note: l.note, mismatchNote: l.months === 0 ? "مرة واحدة (قرار لجنة)" : "",
+            })),
+            ...excludes.map((l) => ({
+              caseCode: cd.caseCode, serviceId: l.svc!.id, amount: 0, months: 0, startMonth: plan.due!, endMonth: plan.due!,
+              note: l.note, mismatchNote: `استبعاد من ${plan.due}`, status: "withdrawn" as const, stoppedAt: new Date(), stoppedById: u.id, stopReason: [exWhy, l.note].filter(Boolean).join(" — "),
+            })),
+          ] },
         } });
         decisionId = d.id;
-        await logOp(tx, u.id, AUTO_OPS.decision, { caseCode: cd.caseCode, result: `${no} · قرار لجنة #${cd.committeeRef} · ${grants.map((l) => l.service).join("، ")}`, ref: d.id });
+        await logOp(tx, u.id, AUTO_OPS.decision, { caseCode: cd.caseCode, result: `${no} · قرار لجنة #${cd.committeeRef} · ${[...grants.map((l) => l.service), ...excludes.map((l) => `⛔ استبعاد ${l.service}`)].join("، ")}`, ref: d.id });
       }
       // القرار القديم بنفس الخدمة: يتقفل على آخر شهر اتبعت، واللي بعده ومااتبعتش يتوقف (والخدمات التانية في القديم ماتتلمسش)
       for (const x of replaced) {
@@ -89,7 +101,7 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
         if (!left) await tx.decision.update({ where: { id: x.decisionId }, data: { renewalStatus: "renewed", renewalAt: new Date(), renewalById: u.id, renewalNote: `قرار لجنة #${cd.committeeRef}${no ? ` · ${no}` : ""}` } });
         await logAudit(tx, u.id, "committee_replaced", cd.caseCode, { ref: cd.committeeRef, old: x.decisionNo, service: x.service, oldEnd: x.endMonth, closeAt: x.closeAt, ents: ents.length, decision: no || null });
       }
-      for (const l of plan.lines.filter((x) => x.action === "exclude")) {
+      for (const l of excludes) {
         const r = await applyExclusion(tx, { caseCode: cd.caseCode, serviceId: l.svc!.id, serviceName: l.service, fromMonth: plan.due!, decisionDate: cd.decisionDate!, ref: cd.committeeRef, reason: l.note, userId: u.id });
         await logOp(tx, u.id, "استبعاد خدمة بقرار لجنة", { caseCode: cd.caseCode, result: `${l.service} من ${plan.due} · ${r.lines} خدمة · ${r.ents} استحقاق اتوقف`, ref: id });
       }
@@ -162,7 +174,7 @@ export async function setLocalLines(_p: State, f: FormData): Promise<State> {
   return run("decision", async (u) => {
     const cd = await load(str(f, "id"));
     if (cd.status !== "pending" && cd.status !== "correction") fail("الخدمات بتتختار للقرارات اللي لسه ما اتأكدتش بس.");
-    if (!noSourceLines(cd)) fail("اللجنة كتبت الخدمات في مرسال — هي اللي بتتنفذ.");
+    const src = cleanLines(cd.lines);
     if (str(f, "ver") !== cd.sourceVersion) fail("القرار اتحدّث من مرسال وإنتي فاتحاه — افتحيه تاني.");
     const services = await prisma.service.findMany({ where: { isActive: true }, select: { name: true, kind: true } });
     const numOf = (k: string) => { const v = str(f, k).replace(/[,،\s]/g, "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))); return v === "" ? null : Number(v); };
@@ -177,6 +189,7 @@ export async function setLocalLines(_p: State, f: FormData): Promise<State> {
       for (const [v, what] of [[amount, "القيمة"], [qty, "الكمية"], [months, "المدة"]] as const) if (v != null && (!Number.isFinite(v) || v < 0)) fail(`«${service}»: ${what} مش رقم صحيح.`);
       if (action === "grant" && amount == null && qty == null) fail(`«${service}»: اكتبي القيمة أو الكمية.`);
       if (months != null && (!Number.isInteger(months) || months > 36)) fail(`«${service}»: المدة بالشهور (0 = مرة واحدة، لحد 36).`);
+      if (src.some((x) => x.service === service && x.action === action)) fail(`«${service}» موجودة في سطور اللجنة أصلًا — الخدمة الناقصة بس اللي بتتضاف هنا.`);
       lines.push({ service, action, amount, qty, months: action === "exclude" ? null : months ?? 1, note: str(f, `l${i}_note`) });
     }
     const before = cleanLines(cd.localLines);

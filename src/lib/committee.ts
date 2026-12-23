@@ -9,7 +9,7 @@ import { addMonths, suggestStart, todayISO } from "./months";
  * بالسر المشترك CASES_LINK_SECRET (= SOCIAL_LINK_SECRET هناك). السحب كل ساعة (instrumentation) + زرار «اسحب دلوقتي».
  * المرجع: committee_ref = decision_id في مرسال، والإصدار = updated_at هناك (نص بيرجع زي ما هو في الطلب الجاي).
  */
-export type CLine = { service: string; action: "grant" | "exclude"; amount: number | null; qty: number | null; months: number | null; note: string };
+export type CLine = { service: string; action: "grant" | "exclude"; amount: number | null; qty: number | null; months: number | null; note: string; /** اتضافت هنا (مش من سطور اللجنة) */ local?: boolean };
 export type CItem = {
   decision_id: number; case_code: string; case_name: string; decision_date: string | null; committee_type: string; general_status: string;
   decision_text: string; social_lines: CLine[]; deleted: boolean; version: string;
@@ -43,8 +43,14 @@ export function cleanLines(raw: unknown): CLine[] {
 }
 /** عدد سطور «اختيار الخدمات» في القرار اللي جه من غير سطور */
 export const LOCAL_ROWS = 8;
-/** الخدمات اللي هتتنفذ: سطور اللجنة، ولو فاضية ← اللي الفريق اختاره هنا */
-export const effLines = (cd: Pick<CommitteeDecision, "lines" | "localLines">) => { const src = cleanLines(cd.lines); return src.length ? src : cleanLines(cd.localLines); };
+/** الخدمات اللي هتتنفذ: سطور اللجنة + اللي الفريق ضافه هنا (خدمة في نص القرار ومش في السطور — أو القرار كله من غير سطور).
+ *  الخدمة المضافة اللي اللجنة بعتتها بعد كده بنفس الإجراء بتتشال (سطر اللجنة هو اللي بيتنفذ). */
+export const effLines = (cd: Pick<CommitteeDecision, "lines" | "localLines">): CLine[] => {
+  const src = cleanLines(cd.lines);
+  const key = (l: CLine) => `${l.action}|${l.service.replace(/\s+/g, " ").trim()}`;
+  const have = new Set(src.map(key));
+  return [...src, ...cleanLines(cd.localLines).filter((l) => !have.has(key(l))).map((l) => ({ ...l, local: true }))];
+};
 /** قرار من غير سطور من اللجنة (الخدمات بتتختار هنا) */
 export const noSourceLines = (cd: Pick<CommitteeDecision, "lines">) => cleanLines(cd.lines).length === 0;
 export const lineText = (l: CLine) => `${l.action === "exclude" ? "⛔ استبعاد " : ""}${l.service}${l.amount != null ? ` · ${l.amount} ج` : ""}${l.qty != null ? ` · ${l.qty} قطعة` : ""}${l.months != null ? ` · ${l.months === 0 ? "مرة واحدة" : `${l.months} شهر`}` : ""}${l.note ? ` · ${l.note}` : ""}`;
@@ -138,8 +144,9 @@ export async function applyItem(it: CItem, now = new Date(), from = noLinesFrom(
       if (cur.status === "pending" || cur.status === "correction" || cur.status === "cancelled") {
         status = keep ? "pending" : "cancelled";
         if (cur.status === "correction" && keep) extra.correctionRequested = false; // اتعدّل في مرسال ← رجع للتأكيد
-        // اللجنة كتبت الخدمات في مرسال ← هي اللي بتتنفذ (اللي الفريق اختاره هنا بيتشال)
-        if (hasLines && cur.localLines != null) { extra.localLines = Prisma.DbNull; extra.localLinesAt = null; extra.localLinesById = null; }
+        // القرار كان من غير سطور واللجنة كتبت الخدمات في مرسال ← هي اللي بتتنفذ (اللي الفريق اختاره بيتشال)؛
+        // أما الخدمات الناقصة اللي اتضافت على سطور موجودة فبتفضل
+        if (hasLines && cur.localLines != null && !cleanLines(cur.lines).length) { extra.localLines = Prisma.DbNull; extra.localLinesAt = null; extra.localLinesById = null; }
       } else {
         // اتأكد قبل كده: السيستم ما يغيّرش التنفيذ لوحده — بيعلّمه ويبلّغ المسؤول
         const back = cur.confirmedSnapshot ? sameSnap(cleanSnap(cur.confirmedSnapshot), snap) : false;

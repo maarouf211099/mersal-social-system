@@ -696,7 +696,9 @@ if (process.env.CASES_MOCK_PORT) {
   await p.locator("tr", { hasText: "#9002" }).getByRole("link").last().click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
   await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
   await go("/cases/6001");
-  ok((await p.locator("main").textContent()).includes("استبعاد كفالة شهرية بقرار لجنة"), "قرار الاستبعاد وقّف الخدمة من شهر التنفيذ المستحق");
+  const c6001x = await p.locator("main").textContent();
+  ok(c6001x.includes("استبعاد كفالة شهرية بقرار لجنة"), "قرار الاستبعاد وقّف الخدمة من شهر التنفيذ المستحق");
+  ok(/القرارات والخدمات\s*2/.test(await p.getByRole("tablist").first().innerText()) && c6001x.includes("استبعاد بقرار لجنة #9002"), "قرار الاستبعاد بقى قرار في ملف الحالة (سطر «استبعاد»)");
   // تعديل في المصدر بعد التأكيد ← «اتعدّل في المصدر» من غير ما التنفيذ يتغيّر
   put({ ...items.get(9001), social_lines: [{ service: "كفالة شهرية", action: "grant", amount: 950, qty: null, months: 3, note: "" }] });
   await sync();
@@ -753,6 +755,23 @@ if (process.env.CASES_MOCK_PORT) {
   ok(p.url().includes("done="), "التأكيد بالخدمات اللي اتختارت هنا");
   await go("/cases/6002");
   ok((await p.locator("main").textContent()).includes("700"), "القرار اتسجل بالخدمة والقيمة اللي اتختارت");
+  // قرار فيه صرف من اللجنة + خدمة في النص مش في السطور (استبعاد) ← الفريق بيضيفها، والاتنين بيتسجلوا · والحالة القديمة تختار تنزل تأكيد البيانات
+  put({ decision_id: 9007, case_code: "6002", decision_date: todayC, decision_text: "صرف كارت غذائي 300 لمدة شهرين واستبعاد الكفالة", social_lines: [{ service: "كارت كازيون (الكارت الغذائي)", action: "grant", amount: 300, qty: null, months: 2, note: "" }] });
+  await sync();
+  await go("/committee?tab=pending");
+  await p.locator("tr", { hasText: "#9007" }).getByRole("link").last().click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
+  ok((await p.locator("main").innerText()).includes("خدمة ناقصة؟"), "قرار ليه سطور: فيه «خدمة ناقصة؟» لإضافة خدمة من نص القرار");
+  await p.locator('select[name="l0_service"]').selectOption("كفالة شهرية");
+  await p.locator('select[name="l0_action"]').selectOption("exclude");
+  ok((await submit("حفظ الخدمات")).includes("اتحفظت 1 خدمة"), "إضافة الاستبعاد الناقص");
+  await go(p.url().replace(BASE, ""));
+  ok((await p.locator("main").innerText()).includes("مضافة هنا من نص القرار"), "الخدمة المضافة متعلّمة في التنفيذ");
+  ok(await p.locator('input[name="confirmCall"][value="1"]').isChecked(), "الحالة القديمة: اختيار «تنزل استكمال البيانات» ظاهر في تأكيد قرار اللجنة");
+  await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
+  ok(p.url().includes("done="), "تأكيد قرار اللجنة بالصرف والاستبعاد المضاف");
+  await go("/cases/6002");
+  const c6002 = await p.locator("main").textContent();
+  ok(c6002.includes("كارت كازيون") && c6002.includes("استبعاد بقرار لجنة #9007") && c6002.includes("مكالمة تأكيد البيانات"), "الصرف والاستبعاد اتسجلوا في نفس القرار، والحالة نزلت لمكالمة تأكيد البيانات");
   const audit = await (await p.request.get(BASE + "/api/audit/decisions")).json();
   const a9001 = audit.items.find((x) => x.committee_ref === 9001);
   ok(a9001 && a9001.confirmed_by && a9001.confirmed_at && a9001.source_version && a9001.pulled_at && a9001.source_changed_at && "correction_requested" in a9001, "واجهة المراجعة /api/audit/decisions فيها كل الحقول");

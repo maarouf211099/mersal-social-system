@@ -4,6 +4,8 @@ export async function register() {
   const { pruneJournal } = await import("./lib/journal");
   setTimeout(() => pruneJournal().catch((e) => console.error("[journal]", (e as Error).message)), 60_000);
   setInterval(() => pruneJournal().catch((e) => console.error("[journal]", (e as Error).message)), 6 * 3600_000).unref();
+  const { backfillCommitteeExclusions } = await import("./lib/committee-backfill");
+  setTimeout(() => backfillCommitteeExclusions().catch((e) => console.error("[committee-backfill]", (e as Error).message)), 45_000);
   if (process.env.COMMITTEE_SYNC === "off") return;
   const { maybeSync } = await import("./lib/committee");
   const tick = () => maybeSync().catch((e) => console.error("[committee-sync]", (e as Error).message));
