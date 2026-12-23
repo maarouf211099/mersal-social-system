@@ -733,7 +733,17 @@ if (process.env.CASES_MOCK_PORT) {
     await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
     return { page };
   };
+  // قرار تاني بنفس الخدمة «خدمة إضافية» ← القديم مايتقفلش
+  put({ decision_id: 9008, case_code: "5004", decision_date: todayC, social_lines: [{ service: "كارت كازيون (الكارت الغذائي)", action: "grant", amount: 400, qty: null, months: 3, note: "" }] });
+  await sync();
   const r9004 = await confirmRef(9004);
+  await go("/committee?tab=pending");
+  await p.locator("tr", { hasText: "#9008" }).getByRole("link").last().click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
+  await p.locator('input[name="keep0"][value="1"]').check();
+  await p.locator('select[name="r0_recvMethod"]').selectOption("البريد").catch(() => {});
+  await p.locator('input[name="r0_recvName"]').fill("مستلم لجنة").catch(() => {});
+  await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?/, { timeout: 20000 }).catch(() => {});
+  ok(p.url().includes("done=") && !(await p.locator(".alert.ok").innerText()).includes("اتقفل القديم"), "«خدمة إضافية»: قرار اللجنة بنفس الخدمة اتسجل والقديم ماتقفلش");
   ok(!r9004.page.includes("بيقفل قرار") && p.url().includes("done="), "قرار لجنة بخدمة مختلفة لنفس الكود بيتضاف من غير مايلمس القديم");
   const r9003 = await confirmRef(9003);
   ok(r9003.page.includes("بيقفل قرار") && p.url().includes("done="), "قرار لجنة بنفس الخدمة: شاشة التأكيد بتقول إن القديم هيتقفل، والتأكيد مش محتاج اعتماد تداخل");

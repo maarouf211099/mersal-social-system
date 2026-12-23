@@ -146,6 +146,13 @@ export default async function CommitteeDecisionPage({ params, searchParams }: { 
             {plan.lines.filter((l) => l.action === "grant").map((l) => (
               <fieldset key={l.i} className="line-box stack-sm">
                 <legend>بيانات الاستلام — {l.service}</legend>
+                {l.replaces.length > 0 && (
+                  <fieldset className="confirm-choice">
+                    <legend>للحالة قرار ساري بنفس الخدمة ({[...new Set(l.replaces.map((x) => x.decisionNo))].join("، ")})</legend>
+                    <label className="check"><input type="radio" name={`keep${l.i}`} value="0" defaultChecked /> القرار الجديد <b>بدل</b> القديم <span className="muted">(القديم يتقفل على آخر شهر اتبعت{l.start !== l.start0 && l.start ? ` والجديد يبدأ ${fmtMonth(l.start)}` : ""})</span></label>
+                    <label className="check"><input type="radio" name={`keep${l.i}`} value="1" /> خدمة <b>إضافية</b> — القديم يفضل زي ما هو <span className="muted">(مثلًا كارت تاني للأسرة؛ الجديد {l.start0 ? `${fmtMonth(l.start0)} ← ${fmtMonth(l.end0!)}` : ""})</span></label>
+                  </fieldset>
+                )}
                 <RecvFields v={l.recv ?? undefined} prefix={`r${l.i}_`} kind={l.svc?.kind} methods={l.svc ? methodsMap.get(l.svc.id) : undefined} />
               </fieldset>
             ))}

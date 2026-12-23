@@ -24,7 +24,7 @@ export async function correctLine(_p: State, f: FormData): Promise<State> {
     if (lastSent && endMonth < lastSent.month) fail(`لا يمكن إنهاء الخدمة قبل ${fmtMonth(lastSent.month)} لأنه اتصرف بالفعل.`);
     if (endMonth > l.endMonth) {
       const clash = await prisma.decisionLine.findFirst({ where: { id: { not: id }, caseCode: l.caseCode, serviceId: l.serviceId, beneficiary: l.beneficiary, decision: { status: "active" }, startMonth: { lte: endMonth }, endMonth: { gte: l.startMonth } }, include: { decision: true } });
-      if (clash) fail(`التمديد يتعارض مع قرار ${clash.decision.no} لنفس الخدمة.`);
+      if (clash) fail(`التمديد يتعارض مع قرار ${clash.decision.no} لنفس الخدمة. لو القرار ده اتقفل بالغلط بقرار لجنة: من صفحة «العمليات» اعملي «تراجع كامل» لتأكيد قرار اللجنة، وأكّديه تاني باختيار «خدمة إضافية».`);
     }
     const old = { amount: Number(l.amount), endMonth: l.endMonth };
     if (old.amount === amount && old.endMonth === endMonth) fail("لا يوجد تغيير.");

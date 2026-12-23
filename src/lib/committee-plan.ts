@@ -9,6 +9,8 @@ import type { Recv } from "./recv";
 /** خطة تنفيذ قرار لجنة (نفس الحساب في شاشة التأكيد وفي التأكيد نفسه) */
 export type PlanLine = CLine & {
   i: number; svc: Service | null; start: string | null; end: string | null; months: number; amountN: number; note: string;
+  /** البداية والنهاية لو الخدمة «إضافية» (القديم بنفس الخدمة يفضل زي ما هو) */
+  start0: string | null; end0: string | null;
   overlap: string; recv: Recv | null;
   /** قرارات سارية بنفس الخدمة: بتتقفل على آخر شهر اتبعت للحالة (closeAt = null ← مااتبعتش منها حاجة فبتتلغي) */
   replaces: { lineId: string; decisionId: string; decisionNo: string; startMonth: string; endMonth: string; closeAt: string | null }[];
@@ -31,6 +33,7 @@ export async function planOf(cd: CommitteeDecision) {
     const svc = services.find((s) => s.name === l.service) ?? null;
     const months = Math.max(0, Math.round(l.months ?? 1));
     let start = due, end = due ? addMonths(due, Math.max(1, months) - 1) : null;
+    const start0 = start, end0 = end;
     // العيني: الكمية والملاحظة بيبقوا تفاصيل الصنف
     const note = [l.qty != null && l.qty !== 1 ? `الكمية: ${l.qty}` : "", l.note].filter(Boolean).join(" · ");
     // قرار جديد بنفس الخدمة لقرار ساري ← القديم يتقفل على آخر شهر اتبعت، والجديد يبدأ بعده (مفيش شهر يتصرف مرتين).
@@ -49,7 +52,7 @@ export async function planOf(cd: CommitteeDecision) {
       if (start !== s0) overlap += ` · الجديد بيبدأ ${fmtMonth(start)} بدل ${fmtMonth(s0)} (عشان ${fmtMonth(s0)} اتبعت في القديم)`;
     }
     const recv = svc && l.action === "grant" && caseExists ? await recvDefaults(prisma, cd.caseCode, svc.id) : null;
-    out.push({ ...l, i, svc, start, end, months, amountN: l.amount ?? 0, note, overlap, recv, replaces });
+    out.push({ ...l, i, svc, start, end, start0, end0, months, amountN: l.amount ?? 0, note, overlap, recv, replaces });
   }
   const problems = [
     ...(!due ? ["القرار مالوش تاريخ — اطلب تصحيح للجنة"] : []),

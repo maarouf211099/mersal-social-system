@@ -45,7 +45,8 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
     if (plan.problems.length) fail(plan.problems.join(" · "));
     const responsible = str(f, "responsible") || u.id;
     if (!(await prisma.user.findFirst({ where: { id: responsible, isActive: true, deletedAt: null } }))) fail("اختار المسؤول.");
-    const grants = plan.lines.filter((l) => l.action === "grant");
+    // «خدمة إضافية»: القرار القديم بنفس الخدمة يفضل زي ما هو، والجديد بمدته من شهر التنفيذ
+    const grants = plan.lines.filter((l) => l.action === "grant").map((l) => (l.replaces.length && str(f, `keep${l.i}`) === "1" ? { ...l, replaces: [], start: l.start0, end: l.end0, extra: true } : { ...l, extra: false }));
     const replaced = grants.flatMap((l) => l.replaces.map((x) => ({ ...x, service: l.service })));
     // بيانات الاستلام لكل خدمة: اللي اقترحه السيستم + اللي الموظفة كتبته
     const recvOf = grants.map((l) => ({ ...(l.recv ?? {}), ...readRecvFields(f, `r${l.i}_`) }));
@@ -73,7 +74,7 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
           lines: { create: [
             ...grants.map((l, k) => ({
               ...recvOf[k], confirmCall, caseCode: cd.caseCode, serviceId: l.svc!.id, amount: l.amountN, months: l.months, startMonth: l.start!, endMonth: l.end!,
-              note: l.note, mismatchNote: l.months === 0 ? "مرة واحدة (قرار لجنة)" : "",
+              note: l.note, mismatchNote: [l.months === 0 ? "مرة واحدة (قرار لجنة)" : "", l.extra ? "خدمة إضافية جنب قرار ساري بنفس الخدمة" : ""].filter(Boolean).join(" · "),
             })),
             ...excludes.map((l) => ({
               caseCode: cd.caseCode, serviceId: l.svc!.id, amount: 0, months: 0, startMonth: plan.due!, endMonth: plan.due!,
