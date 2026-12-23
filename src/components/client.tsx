@@ -1,6 +1,6 @@
 "use client";
 // مكوّنات صغيرة تفاعلية: اختيار الشهر، تحديد الكل، تأكيد قبل التنفيذ
-import { useSearchParams, usePathname } from "next/navigation";
+import { useSearchParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
@@ -50,13 +50,41 @@ export function PrintButton() {
 }
 
 /** رابط في القائمة الجانبية: بيعرف الصفحة المفتوحة من المتصفح (القائمة نفسها مش بتتحمّل تاني مع كل تنقل) */
+// 🧭 كل تاب بيفتكر فلاتره: لما تخرجي من «دورة الصرف» لـ«المتابعة» وترجعي، الفلاتر اللي كانت عليها بترجع زي ما هي
+// (لحد ما تقفلي التاب بتاع المتصفح، أو تدوسي «مسح الفلاتر»). بيتحفظ في sessionStorage لكل صفحة من صفحات القائمة.
+const FLT = "flt:";
+const EPHEMERAL = ["saved", "done", "ok", "err", "msg"]; // علامات بعد الحفظ — مابتتفتكرش
+const savedQuery = (href: string) => { try { return sessionStorage.getItem(FLT + href) ?? ""; } catch { return ""; } };
+
+/** بيحفظ فلاتر الصفحة المفتوحة (لو هي صفحة من القائمة) — في الـShell جوه Suspense */
+export function FilterMemory({ pages }: { pages: string[] }) {
+  const path = usePathname(), sp = useSearchParams();
+  useEffect(() => {
+    if (!pages.includes(path)) return;
+    const q = new URLSearchParams(sp.toString());
+    for (const k of EPHEMERAL) q.delete(k);
+    const s = q.toString();
+    try { sessionStorage.setItem(FLT + path, s ? `?${s}` : ""); } catch {}
+  }, [path, sp, pages]);
+  return null;
+}
+
 export function SideLink({ href, children }: { href: string; children: React.ReactNode }) {
   const path = usePathname();
+  const router = useRouter();
   const under = (h: string) => path === h || path.startsWith(h + "/");
   const active = href === "/" ? path === "/"
     : href === "/inkind" ? path === "/inkind" || under("/inkind/case") || under("/inkind/item")
     : under(href) || (href === "/cases" && under("/decisions"));
-  return <Link href={href} aria-current={active ? "page" : undefined}>{children}</Link>;
+  return (
+    <Link href={href} aria-current={active ? "page" : undefined} onClick={(e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const q = savedQuery(href);
+      if (!q) return;
+      e.preventDefault();
+      router.push(href + q);
+    }}>{children}</Link>
+  );
 }
 
 /** زرار نسخ صغير جنب الكود */

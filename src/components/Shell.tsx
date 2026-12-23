@@ -9,7 +9,7 @@ import { Suspense } from "react";
 import { NavProgress } from "./NavProgress";
 import { SearchKey } from "./SearchKey";
 import { GuideModal } from "./GuideModal";
-import { SideLink } from "./client";
+import { FilterMemory, SideLink } from "./client";
 
 type NavItem = { href: string; label: string; icon: (p: React.SVGProps<SVGSVGElement>) => React.JSX.Element; count?: number };
 
@@ -64,6 +64,7 @@ export function Shell({ user, current, counts, children }: { user: AppUser; curr
   return (
     <div className="shell">
       <Suspense fallback={null}><NavProgress /></Suspense>
+      <Suspense fallback={null}><FilterMemory pages={groups.flatMap((g) => g.items.map((n) => n.href)).filter((h) => h !== "/")} /></Suspense>
       <aside className="side" id="side">
         <a href="#" className="icon-btn side-close" aria-label="إغلاق القائمة"><Icon.x /></a>
         <Link href="/" className="logo" aria-label="الإدارة الاجتماعية"><Logo height={42} /></Link>

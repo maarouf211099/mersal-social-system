@@ -328,6 +328,13 @@ await p.locator('input[name="code"]').fill("5001");
 await p.waitForSelector(".case-info .kv", { timeout: 10000 }).catch(() => {});
 ok(await p.locator(".case-info", { hasText: "بيانات الحالة من السيستم" }).count() === 1, "فورم القرار يجيب بيانات الحالة من السيستم");
 
+// ── كل تاب بيفتكر فلاتره: دورة الصرف بفلتر ← المتابعة ← رجوع لدورة الصرف من القائمة = نفس الفلتر
+await go(`/cycle?m=${month}&stage=missing`);
+await p.locator(".side nav").getByRole("link", { name: "المتابعة", exact: true }).click(); await p.waitForURL(/\/follow/);
+await p.locator(".side nav").getByRole("link", { name: "دورة الصرف", exact: true }).click(); await p.waitForURL(/\/cycle/); await p.waitForLoadState("networkidle");
+ok(p.url().includes("stage=missing") && p.url().includes(`m=${month}`), "الرجوع لتاب من القائمة بيرجّع نفس الفلاتر اللي كانت عليه");
+await go(`/cycle?m=${month}`); // من غير فلتر تاني (عشان باقي الاختبارات)
+
 // ── القائمة بتعلّم الصفحة الصح بعد التنقل، واختيار الشهر بيثبت
 await go("/");
 await p.locator(".side nav").getByRole("link", { name: "المتابعة", exact: true }).click();
