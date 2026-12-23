@@ -679,13 +679,14 @@ if (process.env.CASES_MOCK_PORT) {
   const inDay = await p.locator("tr", { hasText: "#9001" }).count();
   await go(`/committee?from=2020-01-01&to=2020-01-31`);
   ok(inDay === 1 && await p.locator("tr", { hasText: "#9001" }).count() === 0, "فلتر تاريخ القرار في قرارات اللجنة");
-  await go("/committee");
+  await go(`/committee?from=${prevDay5}&to=${prevDay5}`); // التأكيد من القايمة المتفلترة ← بيرجع لنفس الفلتر
   await p.locator("tr", { hasText: "#9001" }).getByRole("link", { name: "مراجعة وتأكيد" }).click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
   ok(await p.locator('form input[name="amount"], form input[name="months"], form select[name="svc"], form input[name="issueDate"]').count() === 0, "خانات اللجنة (الخدمة/القيمة/المدة/التاريخ) مش قابلة للتعديل في شاشة التأكيد");
   await p.locator('select[name="r0_recvMethod"]').selectOption("البريد");
   await p.locator('input[name="r0_recvName"]').fill("مستلم لجنة");
   await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
   ok(p.url().includes("done="), "التأكيد بيسجّل القرار والحالة الجديدة");
+  ok(p.url().includes(`from=${prevDay5}`) && p.url().includes(`to=${prevDay5}`), "بعد التأكيد بيرجع للقايمة بنفس الفلاتر");
   await go("/cases/6001");
   const c6001 = await p.locator("main").textContent(); // القرارات في تاب مستخبي
   ok(c6001.includes("كفالة شهرية") && c6001.includes("800"), "القرار اتعمل في السيستم بخدمة وقيمة اللجنة");

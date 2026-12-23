@@ -7,7 +7,7 @@ import { userNames } from "@/lib/users";
 import { fmtMonth } from "@/lib/months";
 import { fmtDate, fmtTs } from "@/lib/format";
 import { one, qs, type SP } from "@/lib/page";
-import { STATUS_LABELS, cleanLines, effLines, noSourceLines, cycleInfo, daysSince, dueMonth, lineText, linkConfigured, maybeSync, syncState } from "@/lib/committee";
+import { STATUS_LABELS, cleanLines, effLines, noSourceLines, cycleInfo, daysSince, dueMonth, lineText, linkConfigured, maybeSync, syncState, committeeBack } from "@/lib/committee";
 import { syncNow } from "@/actions/committee";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
@@ -53,6 +53,8 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
   const n = (s: CommitteeStatus[]) => counts.filter((c) => s.includes(c.status)).reduce((a, c) => a + c._count, 0);
   const cyc = cycleInfo();
   const open = tab.key === "pending" || tab.key === "correction";
+  // الفلاتر الحالية بتتبعت مع فتح القرار وبترجع بعد التأكيد / «رجوع للقايمة»
+  const back = committeeBack(new URLSearchParams({ tab: tab.key, q, from, to, miss }).toString());
   const missingN = open ? rows.filter((r) => noSourceLines(r) && !cleanLines(r.localLines).length).length : 0;
   const shown = miss === "1" ? rows.filter((r) => noSourceLines(r) && !cleanLines(r.localLines).length) : miss === "0" ? rows.filter((r) => effLines(r).length > 0) : rows;
   return (
@@ -123,7 +125,7 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
                   {r.decisionId && <span className="cell-sub"><Link href={`/decisions/${r.decisionId}`}>اتسجل في الحالات والقرارات ←</Link></span>}
                   {r.status === "source_changed" && <span className="cell-sub">{fmtTs(r.sourceChangedAt)}{r.deleted ? " · اتمسح" : ""}</span>}
                 </td>
-                <td className="nowrap"><Link className="btn small" href={`/committee/${r.id}`}>{r.status === "pending" ? "مراجعة وتأكيد" : "فتح"}</Link></td>
+                <td className="nowrap"><Link className="btn small" href={`/committee/${r.id}${back ? `?back=${encodeURIComponent(back)}` : ""}`}>{r.status === "pending" ? "مراجعة وتأكيد" : "فتح"}</Link></td>
               </tr>
             );
           })}

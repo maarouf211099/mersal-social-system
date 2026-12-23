@@ -226,3 +226,11 @@ export async function maybeSync() {
   if (st.lastRunAt && Date.now() - new Date(st.lastRunAt).getTime() < EVERY_MS - 60_000) return;
   await syncCommittee();
 }
+
+/** فلاتر قايمة قرارات اللجنة اللي بترجع معاكي بعد فتح قرار وتأكيده (tab/q/from/to/miss بس) */
+export function committeeBack(raw: string | null | undefined): string {
+  const src = new URLSearchParams(String(raw ?? "").replace(/^\?/, ""));
+  const out = new URLSearchParams();
+  for (const k of ["tab", "q", "from", "to", "miss"]) { const v = (src.get(k) ?? "").slice(0, 100); if (v) out.set(k, v); }
+  return out.toString();
+}

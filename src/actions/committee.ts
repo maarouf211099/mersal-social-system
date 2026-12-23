@@ -11,7 +11,7 @@ import { readRecvFields } from "@/lib/case-changes";
 import { syncInKind } from "@/lib/inkind";
 import { nextDecisionNo } from "@/lib/decision-no";
 import { applyExclusion } from "@/lib/exclusions";
-import { LOCAL_ROWS, cleanLines, lineText, noSourceLines, snapOf, syncCommittee, type CLine } from "@/lib/committee";
+import { LOCAL_ROWS, committeeBack, cleanLines, lineText, noSourceLines, snapOf, syncCommittee, type CLine } from "@/lib/committee";
 import { planOf } from "@/lib/committee-plan";
 
 /** «اسحب دلوقتي» من مرسال الأونلاين */
@@ -116,7 +116,7 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
     return `تم تأكيد قرار اللجنة #${cd.committeeRef}${no ? ` — القرار ${no}` : ""}${exists ? "" : ` وتسجيل الحالة ${cd.caseCode}`}${replaced.length ? ` · اتقفل ${[...new Set(replaced.map((x) => x.decisionNo))].join("، ")} (نفس الخدمة)` : ""}.`;
   });
   if (r?.ok) await syncInKind(true).catch((e) => console.error("[inkind]", e));
-  if (r?.ok) redirect(`/committee?done=${encodeURIComponent(id)}`);
+  if (r?.ok) { const back = committeeBack(str(f, "back")); redirect(`/committee?${back ? `${back}&` : ""}done=${encodeURIComponent(id)}`); }
   return r;
 }
 

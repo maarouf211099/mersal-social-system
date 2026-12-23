@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { userNames } from "@/lib/users";
 import { fmtMonth } from "@/lib/months";
 import { fmtDate, fmtTs, money } from "@/lib/format";
-import { LOCAL_ROWS, STATUS_LABELS, cleanLines, cleanSnap, daysSince, dueMonth, lineText, noSourceLines, snapOf, type Snapshot } from "@/lib/committee";
+import { LOCAL_ROWS, STATUS_LABELS, cleanLines, cleanSnap, daysSince, dueMonth, lineText, noSourceLines, snapOf, committeeBack, type Snapshot } from "@/lib/committee";
 import { planOf } from "@/lib/committee-plan";
 import { confirmCommittee, handleSourceChange, requestCorrection, setLocalLines, setResponsible } from "@/actions/committee";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
@@ -35,9 +35,11 @@ function SnapView({ s }: { s: Snapshot }) {
   );
 }
 
-export default async function CommitteeDecisionPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CommitteeDecisionPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const u = await requirePageUser();
   const { id } = await params;
+  const sp = await searchParams;
+  const back = committeeBack(typeof sp.back === "string" ? sp.back : "");
   const cd = await prisma.committeeDecision.findUnique({ where: { id } });
   if (!cd) notFound();
   const [plan, names, events, decision, services, methodsMap] = await Promise.all([
@@ -66,7 +68,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
   return (
     <>
       <PageHead title={`قرار لجنة #${cd.committeeRef}`} sub={<>من مرسال الأونلاين · آخر نسخة اتسحبت <span className="num">{fmtTs(cd.pulledAt)}</span> (إصدار المصدر <span className="num">{cd.sourceVersion}</span>)</>}>
-        <Link className="btn secondary small" href="/committee">رجوع للقايمة</Link>
+        <Link className="btn secondary small" href={`/committee${back ? `?${back}` : ""}`}>رجوع للقايمة</Link>
       </PageHead>
       <div className="card stack">
         <div className="inline">
@@ -139,6 +141,7 @@ export default async function CommitteeDecisionPage({ params }: { params: Promis
           <div className="card stack">
             <h3 className="section-title"><span>البيانات التشغيلية (إنتي بتكمّليها)</span></h3>
             <input type="hidden" name="id" value={cd.id} />
+            <input type="hidden" name="back" value={back} />
             <input type="hidden" name="ver" value={cd.sourceVersion} />
             {plan.lines.filter((l) => l.action === "grant").map((l) => (
               <fieldset key={l.i} className="line-box stack-sm">
