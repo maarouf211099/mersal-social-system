@@ -9,15 +9,15 @@ import { fmtDate, fmtTs, money } from "@/lib/format";
 import { LOCAL_ROWS, STATUS_LABELS, cleanLines, cleanSnap, daysSince, dueMonth, lineText, noSourceLines, snapOf, committeeBack, type Snapshot } from "@/lib/committee";
 import { planOf } from "@/lib/committee-plan";
 import { DEC_STATUS_LABELS, RENEWAL_LABELS } from "@/lib/constants";
-import { confirmCommittee, fixLineAction, handleSourceChange, requestCorrection, setLocalLines, setResponsible } from "@/actions/committee";
+import { confirmCommittee, dismissCommittee, undismissCommittee, fixLineAction, handleSourceChange, requestCorrection, setLocalLines, setResponsible } from "@/actions/committee";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
-import { ActionForm, Submit } from "@/components/forms";
+import { ActionForm, ConfirmSubmit, Submit } from "@/components/forms";
 import { RecvFields } from "@/components/CaseFields";
 import { recvMethodsMap } from "@/lib/recv-methods";
 
 const EVENT_LABELS: Record<string, string> = {
   committee_pulled: "اتسحب من مرسال", committee_updated: "اتسحبت نسخة معدّلة", committee_cancelled: "اتلغى في مرسال",
-  committee_source_changed: "اتعدّل في المصدر بعد التأكيد", committee_confirmed: "اتأكد", committee_correction: "طلب تصحيح للجنة",
+  committee_source_changed: "اتعدّل في المصدر بعد التأكيد", committee_confirmed: "اتأكد", committee_correction: "طلب تصحيح للجنة", committee_dismissed: "إلغاء — غير تابع للإدارة", committee_undismissed: "رجوع عن الإلغاء",
   committee_change_handled: "تم التعامل مع تعديل المصدر", committee_responsible: "تغيير المسؤول", committee_local_lines: "اختيار / إضافة خدمات من نص القرار", committee_fix_action: "تصحيح الإجراء (صرف / استبعاد)", committee_exclude_backfill: "تسجيل الاستبعاد كقرار في السيستم",
 };
 
@@ -77,7 +77,7 @@ export default async function CommitteeDecisionPage({ params, searchParams }: { 
       </PageHead>
       <div className="card stack">
         <div className="inline">
-          <Badge tone={cd.status === "confirmed" ? "ok" : cd.status === "pending" ? "warn" : cd.status === "cancelled" ? "" : "bad"}>{STATUS_LABELS[cd.status]}</Badge>
+          <Badge tone={cd.status === "confirmed" ? "ok" : cd.status === "pending" ? "warn" : cd.status === "cancelled" || cd.status === "dismissed" ? "" : "bad"}>{STATUS_LABELS[cd.status]}</Badge>
           <CaseLink code={cd.caseCode} name={cd.caseName} />
           {days != null && <span className="muted">من صدوره: <b>{days}</b> يوم</span>}
           {due && <span className="muted">شهر التنفيذ المستحق: <b>{fmtMonth(due)}</b></span>}
@@ -208,6 +208,24 @@ export default async function CommitteeDecisionPage({ params, searchParams }: { 
             <div className="inline"><Submit className="btn danger">طلب تصحيح للجنة</Submit></div>
           </div>
         </ActionForm>
+      )}
+      {(cd.status === "pending" || cd.status === "correction") && editable && (
+        <ActionForm action={dismissCommittee}>
+          <div className="card stack">
+            <h3 className="section-title"><span>القرار مش تبع الإدارة الاجتماعية؟</span></h3>
+            <input type="hidden" name="id" value={cd.id} />
+            <input type="hidden" name="back" value={back} />
+            <label className="field"><span>السبب (اختياري)</span><input name="reason" placeholder="غير تابع للإدارة" /></label>
+            <div className="inline"><ConfirmSubmit className="btn danger" confirmText={`إلغاء قرار اللجنة #${cd.committeeRef} — غير تابع للإدارة؟ القرار مش هيتسحب في «الحالات والقرارات» ومحدش هيشتغل عليه (وتقدري ترجّعيه من تاب «غير تابع للإدارة»).`}>إلغاء — غير تابع للإدارة</ConfirmSubmit>
+              <span className="muted">مابيتسحبش في الحالات والقرارات ومحدش يشتغل عليه.</span></div>
+          </div>
+        </ActionForm>
+      )}
+      {cd.status === "dismissed" && (
+        <div className="alert warn inline">
+          <span>اتلغى — <b>{cd.dismissReason || "غير تابع للإدارة"}</b> ({names.name(cd.dismissedById)} · <span className="num">{fmtTs(cd.dismissedAt)}</span>) — مش متسحب في الحالات والقرارات.</span>
+          {editable && <ActionForm action={undismissCommittee} className="inline" feedbackTop={false}><input type="hidden" name="id" value={cd.id} /><Submit className="btn secondary small">رجّعيه «في انتظار التأكيد»</Submit></ActionForm>}
+        </div>
       )}
       {cd.status === "correction" && (
         <div className="alert warn">طلب تصحيح للجنة ({names.name(cd.correctionById)} · <span className="num">{fmtTs(cd.correctionAt)}</span>): <b>{cd.correctionReason}</b> — القرار معلّق لحد ما يتعدّل في مرسال الأونلاين ويتسحب تاني.</div>

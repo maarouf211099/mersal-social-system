@@ -142,6 +142,38 @@ export async function requestCorrection(_p: State, f: FormData): Promise<State> 
   });
 }
 
+/** «إلغاء — غير تابع للإدارة»: القرار مابيتسحبش في الحالات والقرارات ومحدش يشتغل عليه (ومن غير ما يتبعت حاجة للجنة) */
+export async function dismissCommittee(_p: State, f: FormData): Promise<State> {
+  const r = await run("decision", async (u) => {
+    const cd = await load(str(f, "id"));
+    if (cd.status !== "pending" && cd.status !== "correction") fail("الإلغاء للقرارات اللي لسه ما اتأكدتش بس.");
+    const reason = str(f, "reason") || "غير تابع للإدارة";
+    await prisma.$transaction(async (tx) => {
+      const done = await tx.committeeDecision.updateMany({ where: { id: cd.id, status: cd.status }, data: { status: "dismissed", dismissedAt: new Date(), dismissedById: u.id, dismissReason: reason } });
+      if (done.count !== 1) fail("القرار اتغيّر وإنت فاتحه — حدّث الصفحة.");
+      await tx.task.updateMany({ where: { notes: `/committee/${cd.id}`, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "cancelled", result: `أُلغيت: قرار اللجنة ${reason}` } });
+      await logAudit(tx, u.id, "committee_dismissed", cd.caseCode, { ref: cd.committeeRef, version: cd.sourceVersion, from: cd.status, reason });
+    });
+    return `اتلغى قرار اللجنة #${cd.committeeRef} (${reason}) — مش هيتسحب في الحالات والقرارات.`;
+  });
+  // من صفحة القرار ← يرجع للقايمة بنفس الفلاتر (زي التأكيد)
+  if (r?.ok && f.has("back")) { const back = committeeBack(str(f, "back")); redirect(`/committee?${back ? `${back}&` : ""}dismissed=${encodeURIComponent(str(f, "id"))}`); }
+  return r;
+}
+
+/** رجوع عن «غير تابع للإدارة» ← يرجع «في انتظار التأكيد» */
+export async function undismissCommittee(_p: State, f: FormData): Promise<State> {
+  return run("decision", async (u) => {
+    const cd = await load(str(f, "id"));
+    if (cd.status !== "dismissed") fail("القرار مش ملغي.");
+    await prisma.$transaction(async (tx) => {
+      await tx.committeeDecision.update({ where: { id: cd.id }, data: { status: cd.deleted ? "cancelled" : "pending", dismissedAt: null, dismissedById: null, dismissReason: "" } });
+      await logAudit(tx, u.id, "committee_undismissed", cd.caseCode, { ref: cd.committeeRef, reason: cd.dismissReason });
+    });
+    return `قرار اللجنة #${cd.committeeRef} رجع «في انتظار التأكيد».`;
+  });
+}
+
 /** القرار اتعدّل/اتلغى في المصدر بعد التأكيد: المسؤول راجع النسختين وعدّل التنفيذ بنفسه (لو محتاج) ← «تم التعامل» */
 export async function handleSourceChange(_p: State, f: FormData): Promise<State> {
   return run("decision", async (u) => {

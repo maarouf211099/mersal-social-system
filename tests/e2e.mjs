@@ -811,6 +811,25 @@ if (process.env.CASES_MOCK_PORT) {
   await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
   await go("/cases/6011");
   ok((await p.locator("main").textContent()).includes("استبعاد بقرار لجنة #9010"), "بعد التصحيح اتسجل استبعاد مش صرف");
+  // قدّام كل كود: موجودة في الملف ولا جديدة + «إلغاء — غير تابع للإدارة» (مابيتسحبش، والتحديث من مرسال مابيرجّعهوش)
+  put({ decision_id: 9011, case_code: "6012", decision_date: todayC, social_lines: [{ service: "كارت كازيون (الكارت الغذائي)", action: "grant", amount: 400, qty: null, months: 6, note: "" }] });
+  put({ decision_id: 9012, case_code: "6011", decision_date: todayC, social_lines: [{ service: "كارت كازيون (الكارت الغذائي)", action: "grant", amount: 400, qty: null, months: 3, note: "" }] });
+  await sync();
+  await go("/committee?tab=pending");
+  const r9011 = await p.locator("tr", { hasText: "#9011" }).innerText(), r9012 = await p.locator("tr", { hasText: "#9012" }).innerText();
+  ok(r9011.includes("جديدة — مش في الملف") && r9012.includes("موجودة في الملف"), "قرارات اللجنة: قدّام كل كود موجودة في الملف ولا جديدة");
+  await go("/committee?tab=pending&ex=0");
+  ok(await p.locator("tr", { hasText: "#9011" }).count() === 1 && await p.locator("tr", { hasText: "#9012" }).count() === 0, "فلتر «الحالة في الملف»: الجديدة بس");
+  p.once("dialog", (d) => d.accept());
+  const dm = await (async () => { const b = await fb(); await p.locator("tr", { hasText: "#9011" }).getByRole("button", { name: "إلغاء — غير تابع للإدارة" }).click();
+    await p.waitForFunction((x) => { const t = [...document.querySelectorAll(".alert.ok, .alert.bad")].map((e) => e.textContent).join("|"); return t && t !== x; }, b, { timeout: 20000 }).catch(() => {}); await p.waitForLoadState("networkidle"); return fb(); })();
+  ok(dm.includes("اتلغى قرار اللجنة #9011"), `إلغاء قرار اللجنة — غير تابع للإدارة (${dm.slice(0, 120)})`);
+  put({ decision_id: 9011, case_code: "6012", decision_date: todayC, decision_text: "اتعدّل في مرسال", social_lines: [{ service: "كارت كازيون (الكارت الغذائي)", action: "grant", amount: 500, qty: null, months: 6, note: "" }] });
+  await sync();
+  await go("/committee?tab=dismissed");
+  ok((await p.locator("tr", { hasText: "#9011" }).count()) === 1, "القرار الملغي بيفضل في «غير تابع للإدارة» حتى لو اتعدّل في مرسال");
+  await go("/committee?tab=pending");
+  ok((await p.locator("tr", { hasText: "#9011" }).count()) === 0, "القرار الملغي مش في «في انتظار التأكيد»");
   if (process.env.DATABASE_URL) {
     const r9009 = await confirmRef(9009);
     ok(r9009.page.includes("تجديد لقرار OLD-6010 (") && r9009.page.includes("قرارات الحالة المتسجلة في السيستم"), "قرار اللجنة بيقول إنه تجديد للقرار القديم وبيعرض قرارات الحالة");

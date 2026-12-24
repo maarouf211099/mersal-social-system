@@ -8,9 +8,9 @@ import { fmtMonth } from "@/lib/months";
 import { fmtDate, fmtTs } from "@/lib/format";
 import { one, qs, type SP } from "@/lib/page";
 import { STATUS_LABELS, cleanLines, effLines, noSourceLines, cycleInfo, daysSince, dueMonth, lineText, linkConfigured, maybeSync, syncState, committeeBack } from "@/lib/committee";
-import { syncNow } from "@/actions/committee";
+import { dismissCommittee, syncNow, undismissCommittee } from "@/actions/committee";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
-import { ActionForm, Submit } from "@/components/forms";
+import { ActionForm, ConfirmSubmit, Submit } from "@/components/forms";
 import { AutoSubmitSelect } from "@/components/client";
 
 const TABS: { key: string; label: string; st: CommitteeStatus[] }[] = [
@@ -19,8 +19,9 @@ const TABS: { key: string; label: string; st: CommitteeStatus[] }[] = [
   { key: "changed", label: "اتعدّل في المصدر", st: ["source_changed"] },
   { key: "confirmed", label: "اتأكدت", st: ["confirmed"] },
   { key: "cancelled", label: "اتلغت في المصدر", st: ["cancelled"] },
+  { key: "dismissed", label: "غير تابع للإدارة", st: ["dismissed"] },
 ];
-const TONE: Record<CommitteeStatus, string> = { pending: "warn", correction: "bad", confirmed: "ok", source_changed: "bad", cancelled: "" };
+const TONE: Record<CommitteeStatus, string> = { pending: "warn", correction: "bad", confirmed: "ok", source_changed: "bad", cancelled: "", dismissed: "" };
 
 /** قرارات اللجنة المسحوبة من مرسال الأونلاين — الموظفة بتأكّد بس (بدل «تسجيل كود وقرار» يدوي) */
 export default async function CommitteePage({ searchParams }: { searchParams: SP }) {
@@ -29,6 +30,7 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
   const tab = TABS.find((t) => t.key === one(sp.tab)) ?? TABS[0];
   const q = one(sp.q).trim();
   const miss = one(sp.miss); // «ناقص الخدمات» بس / اللي ليه خدمات بس
+  const ex = one(sp.ex); // الحالة موجودة عندنا في الملف / جديدة
   // فلتر تاريخ القرار (من / إلى)
   const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
   const from = isDay(one(sp.from)) ? one(sp.from) : "", to = isDay(one(sp.to)) ? one(sp.to) : "";
@@ -54,9 +56,21 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
   const cyc = cycleInfo();
   const open = tab.key === "pending" || tab.key === "correction";
   // الفلاتر الحالية بتتبعت مع فتح القرار وبترجع بعد التأكيد / «رجوع للقايمة»
-  const back = committeeBack(new URLSearchParams({ tab: tab.key, q, from, to, miss }).toString());
+  const back = committeeBack(new URLSearchParams({ tab: tab.key, q, from, to, miss, ex }).toString());
+  // الحالة موجودة عندنا في الملف؟ + قراراتها الشغالة
+  const codes = [...new Set(rows.map((r) => r.caseCode).filter(Boolean))];
+  const [known, decs] = await Promise.all([
+    prisma.case.findMany({ where: { code: { in: codes } }, select: { code: true } }),
+    prisma.decision.groupBy({ by: ["caseCode"], where: { caseCode: { in: codes }, status: "active" }, _count: true }),
+  ]);
+  const inFile = new Set(known.map((c) => c.code));
+  const activeN = new Map(decs.map((d) => [d.caseCode, d._count]));
+  const dismissedId = one(sp.dismissed);
+  const dismissedCd = dismissedId ? await prisma.committeeDecision.findUnique({ where: { id: dismissedId }, select: { id: true, committeeRef: true, caseCode: true, status: true, dismissReason: true } }) : null;
   const missingN = open ? rows.filter((r) => noSourceLines(r) && !cleanLines(r.localLines).length).length : 0;
-  const shown = miss === "1" ? rows.filter((r) => noSourceLines(r) && !cleanLines(r.localLines).length) : miss === "0" ? rows.filter((r) => effLines(r).length > 0) : rows;
+  const shown0 = miss === "1" ? rows.filter((r) => noSourceLines(r) && !cleanLines(r.localLines).length) : miss === "0" ? rows.filter((r) => effLines(r).length > 0) : rows;
+  const shown = ex === "1" ? shown0.filter((r) => inFile.has(r.caseCode)) : ex === "0" ? shown0.filter((r) => !inFile.has(r.caseCode)) : shown0;
+  const exN = shown0.filter((r) => inFile.has(r.caseCode)).length;
   return (
     <>
       <PageHead title="قرارات اللجنة" sub="بتتسحب لوحدها كل ساعة من مرسال الأونلاين (القرارات اللي فيها خدمات اجتماعية، والقرارات الاجتماعية اللي جت من غير خدمات بتظهر «ناقص الخدمات» وتختاريها من نص القرار — من غير الطبي والمساهمة). خانات اللجنة للقراءة بس: إنتي بتكمّلي بيانات الاستلام والمسؤول وتأكّدي، ولو فيه غلط «طلب تصحيح للجنة».">
@@ -84,6 +98,12 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
           <span className="inline"><Link className="btn small" href={`/cases/${encodeURIComponent(done.caseCode)}`}>افتح الحالة</Link>{doneDec && <Link className="btn secondary small" href={`/decisions/${doneDec.id}`}>افتح القرار</Link>}</span>
         </div>
       )}
+      {dismissedCd?.status === "dismissed" && (
+        <div className="alert ok inline" role="status">
+          <span>اتلغى قرار اللجنة #{dismissedCd.committeeRef} للحالة <b className="num">{dismissedCd.caseCode}</b> — {dismissedCd.dismissReason}. مش هيتسحب في «الحالات والقرارات».</span>
+          <ActionForm action={undismissCommittee} className="inline" feedbackTop={false}><input type="hidden" name="id" value={dismissedCd.id} /><Submit className="btn secondary small">تراجع</Submit></ActionForm>
+        </div>
+      )}
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
           <Link key={t.key} role="tab" href={`/committee${qs({ tab: t.key, q: q || undefined, from: from || undefined, to: to || undefined })}`} aria-current={t.key === tab.key ? "page" : undefined}>
@@ -98,7 +118,8 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
           <label className="field"><span>تاريخ القرار من</span><input type="date" name="from" defaultValue={from} max={to || undefined} /></label>
           <label className="field"><span>إلى</span><input type="date" name="to" defaultValue={to} min={from || undefined} /></label>
           {open && <label className="field"><span>الخدمات</span><AutoSubmitSelect name="miss" defaultValue={miss}><option value="">الكل</option><option value="1">ناقص الخدمات ({missingN})</option><option value="0">ليه خدمات</option></AutoSubmitSelect></label>}
-          <div className="auto"><button className="btn secondary">بحث</button>{(q || from || to || miss) && <Link className="btn ghost small" href={`/committee${qs({ tab: tab.key })}`}>مسح الفلاتر</Link>}</div>
+          <label className="field"><span>الحالة في الملف</span><AutoSubmitSelect name="ex" defaultValue={ex}><option value="">الكل</option><option value="1">موجودة عندنا ({exN})</option><option value="0">جديدة — مش عندنا ({shown0.length - exN})</option></AutoSubmitSelect></label>
+          <div className="auto"><button className="btn secondary">بحث</button>{(q || from || to || miss || ex) && <Link className="btn ghost small" href={`/committee${qs({ tab: tab.key })}`}>مسح الفلاتر</Link>}</div>
           <span className="spacer" /><span className="muted"><b>{shown.length}</b> قرار</span>
         </form>
         <Table wide heads={["قرار مرسال", "الحالة", "تاريخ القرار", "من صدوره", "شهر التنفيذ المستحق", "الخدمات", "الوضع", ""]} empty="مفيش قرارات هنا.">
@@ -109,7 +130,10 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
             return (
               <tr key={r.id}>
                 <td className="nowrap num">#{r.committeeRef}<span className="cell-sub">{r.committeeType}</span></td>
-                <td className="nowrap"><CaseLink code={r.caseCode} name={r.caseName} /></td>
+                <td className="nowrap"><CaseLink code={r.caseCode} name={r.caseName} />
+                  <span className="cell-sub">{inFile.has(r.caseCode)
+                    ? <Badge tone="ok">موجودة في الملف{activeN.get(r.caseCode) ? ` · ${activeN.get(r.caseCode)} قرار ساري` : " · مفيش قرار ساري"}</Badge>
+                    : <Badge tone="info">جديدة — مش في الملف</Badge>}</span></td>
                 <td className="nowrap num">{fmtDate(r.decisionDate)}</td>
                 <td className="nowrap">{days != null ? <Badge tone={open && days > 7 ? "bad" : open && days > 3 ? "warn" : ""}>{days} يوم</Badge> : "—"}</td>
                 <td className="nowrap">{due ? <>{fmtMonth(due)}{late && <span className="cell-sub"><Badge tone="bad">الدورة بتقفل</Badge></span>}</> : "—"}</td>
@@ -125,7 +149,15 @@ export default async function CommitteePage({ searchParams }: { searchParams: SP
                   {r.decisionId && <span className="cell-sub"><Link href={`/decisions/${r.decisionId}`}>اتسجل في الحالات والقرارات ←</Link></span>}
                   {r.status === "source_changed" && <span className="cell-sub">{fmtTs(r.sourceChangedAt)}{r.deleted ? " · اتمسح" : ""}</span>}
                 </td>
-                <td className="nowrap"><Link className="btn small" href={`/committee/${r.id}${back ? `?back=${encodeURIComponent(back)}` : ""}`}>{r.status === "pending" ? "مراجعة وتأكيد" : "فتح"}</Link></td>
+                <td className="nowrap"><Link className="btn small" href={`/committee/${r.id}${back ? `?back=${encodeURIComponent(back)}` : ""}`}>{r.status === "pending" ? "مراجعة وتأكيد" : "فتح"}</Link>
+                  {(r.status === "pending" || r.status === "correction") && can(u, "decision") && (
+                    <ActionForm action={dismissCommittee} className="inline" feedbackTop={false}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <ConfirmSubmit className="btn ghost small" confirmText={`إلغاء قرار اللجنة #${r.committeeRef} (${r.caseCode}) — غير تابع للإدارة؟ مش هيتسحب في «الحالات والقرارات» ومحدش هيشتغل عليه.`}>إلغاء — غير تابع للإدارة</ConfirmSubmit>
+                    </ActionForm>
+                  )}
+                  {r.status === "dismissed" && <span className="cell-sub">{r.dismissReason} · {names.name(r.dismissedById)}</span>}
+                </td>
               </tr>
             );
           })}

@@ -18,7 +18,7 @@ export type CItem = {
   social?: boolean;
 };
 export const STATUS_LABELS: Record<CommitteeStatus, string> = {
-  pending: "في انتظار التأكيد", correction: "طلب تصحيح للجنة", confirmed: "اتأكد", source_changed: "اتعدّل في المصدر", cancelled: "اتلغى في المصدر",
+  pending: "في انتظار التأكيد", correction: "طلب تصحيح للجنة", confirmed: "اتأكد", source_changed: "اتعدّل في المصدر", cancelled: "اتلغى في المصدر", dismissed: "غير تابع للإدارة",
 };
 const SYNC_KEY = "committee_sync";
 const LOCK_KEY = "committee_sync_lock";
@@ -148,7 +148,9 @@ export async function applyItem(it: CItem, now = new Date(), from = noLinesFrom(
     const changed = !sameSnap(snapOf(cur), snap);
     let status = cur.status;
     const extra: Prisma.CommitteeDecisionUpdateInput = {};
-    if (changed) {
+    if (changed && cur.status === "dismissed") {
+      // «غير تابع للإدارة»: البيانات بتتحدّث بس القرار بيفضل ملغي — محدش يشتغل عليه
+    } else if (changed) {
       if (cur.status === "pending" || cur.status === "correction" || cur.status === "cancelled") {
         status = keep ? "pending" : "cancelled";
         if (cur.status === "correction" && keep) extra.correctionRequested = false; // اتعدّل في مرسال ← رجع للتأكيد
@@ -239,6 +241,6 @@ export async function maybeSync() {
 export function committeeBack(raw: string | null | undefined): string {
   const src = new URLSearchParams(String(raw ?? "").replace(/^\?/, ""));
   const out = new URLSearchParams();
-  for (const k of ["tab", "q", "from", "to", "miss"]) { const v = (src.get(k) ?? "").slice(0, 100); if (v) out.set(k, v); }
+  for (const k of ["tab", "q", "from", "to", "miss", "ex"]) { const v = (src.get(k) ?? "").slice(0, 100); if (v) out.set(k, v); }
   return out.toString();
 }

@@ -698,6 +698,7 @@ enum CommitteeStatus {
   confirmed // اتأكد واتعمل قراره في السيستم
   source_changed // اتعدّل أو اتلغى في مرسال بعد التأكيد — التنفيذ ما اتغيّرش، مستني المسؤول
   cancelled // اتلغى في مرسال قبل التأكيد
+  dismissed // «غير تابع للإدارة»: الفريق ألغاه — مابيتسحبش في الحالات والقرارات ومحدش يشتغل عليه (التحديثات من مرسال مابترجّعهوش)
 }
 
 model CommitteeDecision {
@@ -725,6 +726,9 @@ model CommitteeDecision {
   correctionReason    String          @default("")
   correctionAt        DateTime?
   correctionById      String?
+  dismissedAt         DateTime?
+  dismissedById       String?
+  dismissReason       String    @default("")
   sourceChangedAt     DateTime? // آخر مرة اتعدّل في المصدر بعد التأكيد
   changeHandledAt     DateTime?
   changeHandledById   String?
