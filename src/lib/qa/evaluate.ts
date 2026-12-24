@@ -157,14 +157,14 @@ async function batchDay(c: Ctx): Promise<Proposal> {
 }
 /** التعويضات: استرداد اتسوّى + شهور اتسوّت بترحيل/تمديد */
 const comps = (c: Ctx) => (c.line?.entitlements ?? []).flatMap((e) => [
-  ...e.refunds.map((r) => ({ month: e.month, kind: "refund", reason: r.reason, at: r.settledAt ?? r.date, how: r.how })),
+  ...e.refunds.map((r) => ({ month: e.month, kind: "refund", reason: r.reason, listed: !!(r as { reasonKey?: string }).reasonKey, at: r.settledAt ?? r.date, how: r.how })),
   ...(e.settledHow && e.settledHow !== "drop" ? [{ month: e.month, kind: "settle", reason: e.notPaidReason || e.stuckReason, at: e.settledAt, how: e.settledHow }] : []),
 ]);
 function compReason(c: Ctx): Proposal {
   const list = comps(c);
   if (!list.length) return P("na", "مفيش تعويض على الخدمة.");
   const allowed = [...REFUND_REASONS.filter((r) => r !== "سبب آخر"), ...NOTPAID_REASONS];
-  const per = list.map((x) => ({ month: x.month, kind: x.kind, v: (!x.reason ? "fail" : allowed.includes(x.reason) ? "ok" : x.reason === "سبب آخر" ? "partial" : "fail") as QaVerdict }));
+  const per = list.map((x) => ({ month: x.month, kind: x.kind, v: (!x.reason ? "fail" : allowed.includes(x.reason) || ("listed" in x && x.listed) ? "ok" : x.reason === "سبب آخر" ? "partial" : "fail") as QaVerdict }));
   const v = worst(per.map((x) => x.v));
   return P(v, v === "ok" ? "كل أسباب التعويض من القائمة المسموحة" : v === "partial" ? "تعويض بـ«سبب آخر» — راجع السبب" : `سبب تعويض مش من القائمة أو فاضي في ${per.filter((x) => x.v === "fail").map((x) => x.month).join("، ")}`, { items: per });
 }

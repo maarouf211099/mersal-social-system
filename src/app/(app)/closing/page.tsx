@@ -8,9 +8,12 @@ import { DEC_STATUS_LABELS } from "@/lib/constants";
 import { fmtTs } from "@/lib/format";
 import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { closeLines } from "@/actions/decisions";
+import { decideRefundRepeat } from "@/actions/refunds";
+import { prisma } from "@/lib/prisma";
+import { money } from "@/lib/format";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
 import { MonthSelect, SelectAll } from "@/components/client";
-import { ActionForm, Submit } from "@/components/forms";
+import { ActionForm, ConfirmSubmit, Submit } from "@/components/forms";
 import { Icon } from "@/components/icons";
 
 /** قائمة الغلق: خدمات ما اتوصلناش فيها للحالة شهرين ورا بعض → غلق بسبب + شيت للإيميل */
@@ -19,11 +22,17 @@ export default async function ClosingPage({ searchParams }: { searchParams: SP }
   const sp = await searchParams;
   const view = one(sp.view) || "candidates";
   const m = monthOf(sp);
-  const [rows, closed, names] = await Promise.all([
+  const [rows, closed, names, repeats, repeatN] = await Promise.all([
     view === "candidates" ? closingCandidates() : Promise.resolve([]),
     view === "closed" ? closedLines(m) : Promise.resolve([]),
     userNames(),
+    view === "refunds" ? prisma.refundRepeat.findMany({ where: { status: "pending" }, orderBy: { createdAt: "asc" } }) : Promise.resolve([]),
+    prisma.refundRepeat.count({ where: { status: "pending" } }),
   ]);
+  const [rpCases, rpSvcs] = view === "refunds" ? await Promise.all([
+    prisma.case.findMany({ where: { code: { in: repeats.map((r) => r.caseCode) } }, select: { code: true, name: true, phone: true } }),
+    prisma.service.findMany({ where: { id: { in: repeats.map((r) => r.serviceId) } }, select: { id: true, name: true } }),
+  ]) : [[], []];
   return (
     <>
       <PageHead title="قائمة الغلق" sub="الخدمات اللي ما اتوصلناش فيها للحالة شهرين ورا بعض (اتأجلت وما اتبعتش، أو 3 محاولات اتصال بدون رد). اقفل الخدمة بسبب، ونزّل الشيت وابعته في الإيميل للإثبات.">
@@ -31,9 +40,41 @@ export default async function ClosingPage({ searchParams }: { searchParams: SP }
       </PageHead>
       <div className="tabs" role="tablist">
         <Link role="tab" href="/closing" aria-current={view === "candidates" ? "page" : undefined}>مرشحة للغلق</Link>
+        <Link role="tab" href="/closing?view=refunds" aria-current={view === "refunds" ? "page" : undefined}>تكرار الاسترداد{repeatN > 0 && <> <Badge tone="bad">{repeatN}</Badge></>}</Link>
         <Link role="tab" href={`/closing${qs({ view: "closed", m: currentMonth() })}`} aria-current={view === "closed" ? "page" : undefined}>اتقفلت</Link>
       </div>
-      {view === "candidates" ? (
+      {view === "refunds" ? (
+        <div className="card">
+          <p className="muted">أكواد اتسترد لها نفس الخدمة في أكتر من شهر (العدد من الإعدادات). <b>الكود مابيدخلش أي دفعة صرف لحد ما تختاري إجراء.</b></p>
+          <Table wide heads={["الحالة", "الخدمة", "سبب الترشيح", "الإجراء"]} empty="مفيش أكواد مرشحة بسبب تكرار الاسترداد.">
+            {repeats.map((r) => {
+              const c = rpCases.find((x) => x.code === r.caseCode), sv = rpSvcs.find((x) => x.id === r.serviceId);
+              const ms = (Array.isArray(r.months) ? r.months : []) as { month: string; amount: number; reason: string }[];
+              return (
+                <tr key={r.id}>
+                  <td className="nowrap"><CaseLink code={r.caseCode} name={c?.name} /><span className="cell-sub num">{c?.phone}</span></td>
+                  <td>{sv?.name ?? "—"}</td>
+                  <td><b>اتسترد في {ms.length} شهور:</b>{ms.map((x) => <div key={x.month}><b>{fmtMonth(x.month)}</b> · {money(x.amount)} ج <span className="muted">· {x.reason}</span></div>)}</td>
+                  <td>
+                    {can(u, "decision.stop") ? (
+                      <div className="stack-sm">
+                        <ActionForm action={decideRefundRepeat} className="inline" feedbackTop={false}>
+                          <input type="hidden" name="id" value={r.id} /><input type="hidden" name="how" value="close" />
+                          <ConfirmSubmit className="btn danger small" confirmText={`غلق «${sv?.name}» للكود ${r.caseCode} وإرسال الحالة لإعادة البحث؟`}>غلق الخدمة وإرسالها لإعادة البحث</ConfirmSubmit>
+                        </ActionForm>
+                        <ActionForm action={decideRefundRepeat} className="inline" feedbackTop={false}>
+                          <input type="hidden" name="id" value={r.id} /><input type="hidden" name="how" value="waive" />
+                          <ConfirmSubmit className="btn secondary small" confirmText={`التغاضي عن الاستردادات السابقة للكود ${r.caseCode}: الحالة هتكمّل قرارها عادي لكن من غير أي تعويض عن الاستردادات اللي فاتت، وأي تعويض متسجل ولسه ما اتصرفش هيتلغي. متأكدة؟`}>التغاضي واستكمال القرار بدون تعويض</ConfirmSubmit>
+                        </ActionForm>
+                      </div>
+                    ) : <span className="muted">محتاج صلاحية غلق الخدمات</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+        </div>
+      ) : view === "candidates" ? (
         <ActionForm action={closeLines} resetOnOk>
           <div className="card">
             <div className="toolbar">

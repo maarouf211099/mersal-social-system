@@ -13,7 +13,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
   const u = await auth();
   if (!u || u.mustChangePassword) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { kind } = await params;
-  const page = ({ cycle: "cycle", cases: "cases", data: "data", closing: "closing", renewal: "renewal", month: "reports", staff: "reports", ops: "reports", compare: "reports" } as Record<string, string>)[kind];
+  const page = ({ cycle: "cycle", cases: "cases", data: "data", closing: "closing", renewal: "renewal", "refund-template": "refunds", "refund-rejected": "refunds", refunds: "refunds", month: "reports", staff: "reports", ops: "reports", compare: "reports" } as Record<string, string>)[kind];
   if (page && !canSee(u, page)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const p = req.nextUrl.searchParams;
   const m = isMonth(p.get("m")) ? p.get("m")! : currentMonth();

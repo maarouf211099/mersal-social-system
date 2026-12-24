@@ -935,6 +935,82 @@ if (process.env.DATABASE_URL) {
   await db.$disconnect();
 }
 
+// ── تقرير الاسترداد: رفع ← معاينة (المرفوض بالأحمر) ← تأكيد السليم ← خصم على الموظف + تعويض «بدل استرداد شهر …» + تكرار ← قائمة الغلق
+if (process.env.DATABASE_URL) {
+  const { PrismaClient } = createRequire(import.meta.url)("@prisma/client");
+  const db = new PrismaClient();
+  const svc = await db.service.findFirst({ where: { name: "كفالة شهرية" } });
+  const staff = await db.user.create({ data: { email: `refund-staff-${Date.now()}@x.org`, name: "موظفة بيانات", passwordHash: "x" } });
+  const RM = addM(month, -1); // شهر التقرير
+  const mk = async (code, months) => {
+    await db.case.create({ data: { code, name: `حالة استرداد ${code}`, phone: "01000000000" } });
+    const d = await db.decision.create({ data: { no: `RF-${code}`, caseCode: code, issueDate: new Date(Date.now() - 200 * 864e5), status: "active",
+      lines: { create: [{ caseCode: code, serviceId: svc.id, amount: 500, months: 12, startMonth: addM(month, -6), endMonth: addM(month, 5), recvName: "مستلم", recvPhone: "01000000000" }] } }, include: { lines: true } });
+    const ents = {};
+    for (const m of months) {
+      const e = await db.entitlement.create({ data: { lineId: d.lines[0].id, decisionId: d.id, caseCode: code, month: m, baseAmount: 500, amount: 500, sentAt: new Date(`${m}-10T10:00:00Z`) } });
+      await db.transfer.create({ data: { entitlementId: e.id, amount: 500, method: "محفظة", date: new Date(`${m}-10`), ref: `TR-${code}-${m}` } });
+      ents[m] = e;
+    }
+    return ents;
+  };
+  await mk("6100", [RM]);
+  // آخر حد عدّل رقم الهاتف قبل الصرف = الموظفة ← الخصم يتسجل عليها
+  await db.caseChange.create({ data: { caseCode: "6100", userId: staff.id, source: "تعديل بيانات", diffs: [{ field: "phone", label: "رقم الهاتف", old: "011", new: "01000000000" }], createdAt: new Date(`${RM}-02T10:00:00Z`) } });
+  const e6101 = await mk("6101", [addM(month, -3), addM(month, -2), RM]);
+  for (const m of [addM(month, -3), addM(month, -2)])
+    await db.refund.create({ data: { entitlementId: e6101[m].id, caseCode: "6101", month: m, transferAmount: 500, amount: 500, date: new Date(`${m}-20`), reason: "المستفيد سافر", reasonKey: "travel", type: "full", settlement: "settled", userId: staff.id, actionKey: "none" } });
+  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+  const csv = ["الكود,المبلغ المسترد,الخدمة المستردة,سبب الاسترداد,الإجراء المتخذ",
+    "6100,500,كفالة شهرية,خطأ في البيانات — رقم الهاتف,تعويض الحالة",
+    "6101,200,كفالة شهرية,المستفيد سافر,تعويض الحالة",
+    "6100,100,كفالة شهرية,خطأ في البيانات — رقم الهاتف,",
+    "99999,100,كفالة شهرية,المستفيد سافر,",
+    "6101,900,بدل حفاضات,سبب مش موجود,"].join("\n");
+  const fx = path.join(os.tmpdir(), `refunds-${Date.now()}.csv`); fs.writeFileSync(fx, "\uFEFF" + csv);
+  const tpl = await p.request.get(BASE + "/api/export/refund-template?format=xlsx");
+  ok(tpl.status() === 200 && (await tpl.body())[0] === 0x50, "تحميل نموذج تقرير الاسترداد");
+  await go(`/refunds?m=${RM}`);
+  await p.locator('input[type="file"][name="file"]').setInputFiles(fx);
+  await p.getByRole("button", { name: "رفع ومعاينة" }).click();
+  await p.waitForURL(/report=/, { timeout: 30000 }).catch(() => {}); await p.waitForLoadState("networkidle");
+  const prev = await p.locator("main").innerText();
+  ok(prev.includes("2 صف سليم") && prev.includes("3 صف فيه مشكلة") && prev.includes("الكود مش موجود") && prev.includes("الصف متكرر") && prev.includes("مش من القايمة المعتمدة") && prev.includes("مش متصرفة للكود")
+    && await p.locator("tr.row-bad").count() === 3, `معاينة تقرير الاسترداد: السليم والمرفوض بالسبب (${prev.slice(prev.indexOf("معاينة"), prev.indexOf("معاينة") + 200).replace(/\s+/g, " ")})`);
+  const rej = await p.request.get(BASE + `/api/export/refund-rejected?format=xlsx&id=${new URL(p.url()).searchParams.get("report")}`);
+  ok(rej.status() === 200, "تحميل الصفوف المرفوضة");
+  const applied = await submit("تأكيد الصفوف السليمة (2)");
+  ok(applied.includes("اتسجل 2 استرداد") && applied.includes("خصم على موظف في 1") && applied.includes("1 تعويض") && applied.includes("مرشح للغلق"), `تأكيد تقرير الاسترداد (${applied.slice(0, 200)})`);
+  const r6100 = await db.refund.findFirst({ where: { caseCode: "6100" } });
+  const fnd = r6100?.findingId ? await db.qaFinding.findUnique({ where: { id: r6100.findingId } }) : null;
+  ok(r6100?.type === "full" && r6100.staffId === staff.id && r6100.staffPart === "data" && r6100.points === 2 && fnd?.source === "refund" && r6100.ref === `TR-6100-${RM}`,
+    "خطأ بيانات ← الخصم على الموظفة اللي عدّلت رقم الهاتف (تقييم البيانات) + مربوط بمرجع التحويل");
+  const comp = r6100?.compEntitlementId ? await db.entitlement.findUnique({ where: { id: r6100.compEntitlementId }, include: { line: true } }) : null;
+  ok(comp && comp.month === month && Number(comp.amount) === 500 && comp.line.note.startsWith("بدل استرداد شهر") && comp.line.note.includes(RM.slice(0, 4)) && comp.line.serviceId === svc.id,
+    `«تعويض الحالة» ← الكود في الشهر الجاري بنفس الخدمة والمبلغ تحت «بدل استرداد شهر …» (${comp?.line.note})`);
+  const r6101 = await db.refund.findFirst({ where: { caseCode: "6101", month: RM } });
+  ok(r6101?.type === "partial" && !r6101.actionKey && !r6101.compEntitlementId && !r6101.staffId, "استرداد جزئي + سبب مش راجع لموظف + التعويض مستني قرار قائمة الغلق");
+  await go("/closing?view=refunds");
+  const cl = await p.locator("main").innerText();
+  ok(cl.includes("6101") && cl.includes("اتسترد في 3 شهور") && cl.includes("المستفيد سافر"), "تكرار الاسترداد ظاهر في «قائمة الغلق» بالشهور والمبلغ والسبب");
+  await go(`/refunds?m=${RM}&q=6101`);
+  ok((await p.locator("main").innerText()).includes("مرشح للغلق"), "علامة «مرشح للغلق» في جدول الاستردادات");
+  // الكود المرشح مابيدخلش دفعة: استحقاقه في الشهر الجاري عليه علامة ومش محسوب في «جاهز للإرسال»
+  await db.entitlement.create({ data: { lineId: e6101[RM].lineId, decisionId: e6101[RM].decisionId, caseCode: "6101", month, baseAmount: 500, amount: 500 } });
+  await go(`/cycle?m=${month}&kind=financial&q=6101`);
+  ok((await p.locator("main").innerText()).includes("مرشح للغلق · تكرار استرداد"), "دورة الصرف: الكود المرشح للغلق متعلّم ومابيدخلش دفعة");
+  await go(`/reports?view=staff&m=${RM}`);
+  const sr = await p.locator("main").innerText();
+  ok(sr.includes("استردادات بسبب الموظف") && sr.includes("خصومات الاستردادات") && sr.includes("تقييم البيانات 98 / 100"), "تقرير الموظفين: عمود الاستردادات وخصم تقييم البيانات على كارت الموظفة");
+  // التغاضي ← التعويض المستني بيتلغي والكود يكمّل
+  await go("/closing?view=refunds");
+  p.once("dialog", (d) => d.accept());
+  const w = await submit("التغاضي واستكمال القرار بدون تعويض");
+  ok(w.includes("هيكمّل قراره") && (await db.refundRepeat.findFirst({ where: { caseCode: "6101" } }))?.status === "waived", `التغاضي عن تكرار الاسترداد (${w.slice(0, 120)})`);
+  fs.unlinkSync(fx);
+  await db.$disconnect();
+}
+
 ok(errors.length === 0, `أخطاء المتصفح: ${errors.length ? errors.join(" | ") : "لا يوجد"}`);
 await browser.close();
 console.log(failures ? `\n✖ ${failures} فشل` : "\n✔ كل الاختبارات نجحت");

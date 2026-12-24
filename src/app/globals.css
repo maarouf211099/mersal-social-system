@@ -646,3 +646,4 @@ tr:hover .copy-code { opacity: .9; }
 .msel-foot { display: flex; gap: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
 /* القايمة المفتوحة فوق الجدول والكروت اللي بعدها (الكروت ليها حركة بتعمل طبقة لوحدها) */
 .toolbar:has(.msel[open]), form:has(.msel[open]), .card:has(.msel[open]) { position: relative; z-index: 45; }
+tr.row-bad td { background: color-mix(in srgb, var(--bad) 8%, transparent); }

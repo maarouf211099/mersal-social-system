@@ -14,6 +14,7 @@ import { monthOf, monthOpts, one, qs, type SP } from "@/lib/page";
 import { vals } from "@/lib/multi";
 import { cycleBulk, generateMonth } from "@/actions/cycle";
 import { Badge, PageHead, StageBadge, Table } from "@/components/ui";
+import { refundHeldIds } from "@/lib/refunds";
 import { Icon } from "@/components/icons";
 import { CopyCode, AutoSubmitSelect, MonthSelect, SelectAll } from "@/components/client";
 import { MultiSelect } from "@/components/MultiSelect";
@@ -40,7 +41,8 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
   const list = filtered.filter((e) => !stage || e.stage === stage);
   const missingN = all.filter((e) => e.stage === "missing").length;
   const deferredN = all.filter((e) => e.month !== m).length;
-  const sendable = list.filter((e) => canSend(e.stage)).length;
+  const heldR = await refundHeldIds(list.filter((e) => !e.sentAt).map((e) => e.id));
+  const sendable = list.filter((e) => canSend(e.stage) && !heldR.has(e.id)).length;
   const transferable = list.filter((e) => e.kind === "financial" && e.sentAt && !e.transferred && !e.stoppedAt).length;
   // صفحات: 100 صف في الشاشة (التفاصيل الكاملة بتتحمّل للصفحة دي بس) — والإكسيل فيه الكل
   const pages = Math.max(1, Math.ceil(list.length / PER));
@@ -127,7 +129,7 @@ export default async function CyclePage({ searchParams }: { searchParams: SP }) 
                 <td className="nowrap">{fmtMonth(e.line.endMonth)}</td>
                 <td style={{ minWidth: 150 }}>{e.missing.length ? <span title={e.missing.join("، ")}><Badge tone="warn">ناقصة</Badge><span className="cell-sub">{e.missing.join("، ")}</span></span> : <Badge tone="ok">مكتملة</Badge>}</td>
                 <td className="nowrap">{(() => { const pv = prevOf.get(e.id); return pv ? <Link href={`/cycle/${pv.id}`} title="فتح الشهر اللي فات"><StageBadge stage={pv.stage} kind={pv.kind} /><span className="cell-sub">{fmtMonth(pv.month)}{pv.stoppedReason ? ` · ${pv.stoppedReason}` : ""}</span></Link> : <span className="muted">مفيش (أول شهر)</span>; })()}</td>
-                <td className="stage-cell"><Link href={`/cycle/${e.id}`}><StageBadge stage={e.stage} kind={e.kind} /></Link><Steps e={e} />{e.sentAt && <span className="cell-sub">أُرسل {fmtTs(e.sentAt)} · {names.name(e.sentById)}</span>}{e.transfer && <span className="cell-sub">{e.transfer.method} · <span className="num">{e.transfer.ref}</span></span>}{e.stoppedAt && e.stoppedReason && <span className="cell-sub">{e.stoppedReason}</span>}{canEditMonth && <span className="cell-sub"><Link href={`/cycle/${e.id}?edit=1#month-edit`}>✎ تعديل للشهر ده بس</Link></span>}</td>
+                <td className="stage-cell"><Link href={`/cycle/${e.id}`}><StageBadge stage={e.stage} kind={e.kind} /></Link>{heldR.has(e.id) && <Link href="/closing?view=refunds" title="مابيدخلش دفعة لحد ما يتاخد إجراء في قائمة الغلق"><Badge tone="bad">مرشح للغلق · تكرار استرداد</Badge></Link>}<Steps e={e} />{e.sentAt && <span className="cell-sub">أُرسل {fmtTs(e.sentAt)} · {names.name(e.sentById)}</span>}{e.transfer && <span className="cell-sub">{e.transfer.method} · <span className="num">{e.transfer.ref}</span></span>}{e.stoppedAt && e.stoppedReason && <span className="cell-sub">{e.stoppedReason}</span>}{canEditMonth && <span className="cell-sub"><Link href={`/cycle/${e.id}?edit=1#month-edit`}>✎ تعديل للشهر ده بس</Link></span>}</td>
               </tr>
             ))}
           </Table>

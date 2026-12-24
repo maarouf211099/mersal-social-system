@@ -20,7 +20,7 @@ export const OPEN_FINDING: QaFindingStatus[] = ["new", "analysis", "action_requi
 
 export const LEVEL_LABELS: Record<string, string> = { execution: "تنفيذ", quality: "جودة الإجراء", handling: "التعامل مع الحالة" };
 export const CHECK_LABELS: Record<string, string> = { auto: "آلي", human: "بشري", both: "آلي + بشري" };
-export const SOURCE_LABELS: Record<string, string> = { match: "مطابقة", quality: "جودة", manual: "يدوي" };
+export const SOURCE_LABELS: Record<string, string> = { match: "مطابقة", quality: "جودة", manual: "يدوي", refund: "استرداد" };
 export const REASON_LABELS: Record<string, string> = {
   complaint: "عليها شكوى", high_risk: "عالية المخاطر", prior: "عليها ملاحظات سابقة", min_staff: "حد أدنى للموظف", random: "عشوائي",
 };

@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { refundBreakdown, staffRefunds } from "@/lib/refunds";
+import { getRefundCfg } from "@/lib/refund-cfg-db";
+import { vals } from "@/lib/multi";
 import { getSettings } from "@/lib/settings";
 import { userNames } from "@/lib/users";
 import { lastMonths, metrics, staffStats, trends, type Filter, type Metrics } from "@/lib/metrics";
@@ -52,7 +55,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: SP }
 type Names = Awaited<ReturnType<typeof userNames>>;
 
 async function MonthReport({ m, f, followDays, names }: { m: string; f: Filter; followDays: number; names: Names }) {
-  const [M, P, staff] = await Promise.all([metrics(m, f, followDays), metrics(addMonths(m, -1), f, followDays), staffStats(m, f)]);
+  const [M, P, staff, rb, sr] = await Promise.all([metrics(m, f, followDays), metrics(addMonths(m, -1), f, followDays), staffStats(m, f), refundBreakdown(m), staffRefunds(m)]);
   const k = (v: number, l: string, prev: number, isMoney = false, worse = false, tone = "") => {
     const d = v - prev;
     const good = worse ? d <= 0 : d >= 0;
@@ -87,8 +90,18 @@ async function MonthReport({ m, f, followDays, names }: { m: string; f: Filter; 
           <Table heads={["السبب", "العدد"]} empty="لا توجد حالات تعثر.">{M.reasons.map(([r, n]) => <tr key={r}><td>{r}</td><td>{n}</td></tr>)}</Table>
         </div>
       </div>
+      {rb.total > 0 && (
+        <div className="grid2">
+          <div className="card"><div className="card-title"><h2>الاستردادات حسب الخدمة</h2><Link className="muted" href={`/refunds?m=${m}`}>كل الاستردادات</Link></div>
+            <Table heads={["الخدمة", "العدد", "كلي", "المبلغ"]}>{rb.bySvc.map(([n, b]) => <tr key={n}><td>{n}</td><td>{b.n}</td><td>{b.full}</td><td>{money(b.amount)}</td></tr>)}</Table>
+          </div>
+          <div className="card"><div className="card-title"><h2>الاستردادات حسب السبب</h2></div>
+            <Table heads={["السبب", "العدد", "كلي", "المبلغ"]}>{rb.byReason.map(([n, b]) => <tr key={n}><td>{n}</td><td>{b.n}</td><td>{b.full}</td><td>{money(b.amount)}</td></tr>)}</Table>
+          </div>
+        </div>
+      )}
       <div className="section-title"><h2>تقرير الموظفين</h2></div>
-      <div className="card"><StaffTable rows={staff} names={names} m={m} /></div>
+      <div className="card"><StaffTable rows={staff} names={names} m={m} refunds={sr} /></div>
       <div className="section-title"><h2>العمليات غير المكتملة ({M.incomplete.length})</h2></div>
       <div className="card">
         <Table heads={["الحالة", "الخدمة", "الموقف", "آخر إجراء"]} empty="كل الخدمات مكتملة.">
@@ -114,12 +127,15 @@ async function TrendBlock({ m, f, followDays }: { m: string; f: Filter; followDa
 }
 
 async function StaffReport({ m, f, names }: { m: string; f: Filter; names: Names }) {
-  const [rows, prev] = await Promise.all([staffStats(m, f), staffStats(addMonths(m, -1), f)]);
+  const [rows0, prev, sr, rcfg] = await Promise.all([staffStats(m, f), staffStats(addMonths(m, -1), f), staffRefunds(m), getRefundCfg()]);
+  // الموظف اللي عليه خصم استرداد بيظهر حتى لو مالوش عمليات في الشهر
+  const extra = [...sr.keys()].filter((id) => !rows0.some((r) => r.uid === id) && (!f.staff || vals(f.staff).includes(id)));
+  const rows = [...rows0, ...extra.map((uid) => ({ uid, assigned: 0, assignedDone: 0, doneBy: 0, ops: 0, opsDone: 0, avgMs: 0, late: 0, returned: 0, weight: 0, byType: [] as [string, number][] }) as (typeof rows0)[number])];
   const [y, mo] = m.split("-").map(Number);
   return (
     <>
       <div className="section-title"><h2>مقارنة الإنتاجية · {fmtMonth(m)}</h2></div>
-      <div className="card"><StaffTable rows={rows} names={names} m={m} /></div>
+      <div className="card"><StaffTable rows={rows} names={names} m={m} refunds={sr} /></div>
       {await Promise.all(rows.map(async (r) => {
         const p = prev.find((x) => x.uid === r.uid);
         const ops = await prisma.operation.findMany({ where: { userId: r.uid, date: { gte: new Date(Date.UTC(y, mo - 1, 1)), lt: new Date(Date.UTC(y, mo, 1)) } }, orderBy: { createdAt: "desc" }, take: 40 });
@@ -137,6 +153,22 @@ async function StaffReport({ m, f, names }: { m: string; f: Filter; names: Names
               <Kpi v={r.returned} l="أُرجعت للتصحيح" tone={r.returned ? "warn" : ""} />
               <Kpi v={r.weight} l="الإنتاجية بالأوزان" s={`${p?.weight ?? 0} الشهر السابق`} />
             </div>
+            {(() => {
+              const list = sr.get(r.uid) ?? [];
+              if (!list.length) return null;
+              const ded = (part: string) => list.filter((x) => !x.voided && x.part === part).reduce((s2, x) => s2 + x.points, 0);
+              return (
+                <div className="box" style={{ marginBottom: 10 }}>
+                  <div className="inline"><b>خصومات الاستردادات · {fmtMonth(m)}</b>
+                    <Badge tone={ded("data") ? "bad" : "ok"}>تقييم البيانات {rcfg.base - ded("data")} / {rcfg.base}</Badge>
+                    <Badge tone={ded("follow") ? "bad" : "ok"}>تقييم المتابعة {rcfg.base - ded("follow")} / {rcfg.base}</Badge></div>
+                  <Table heads={["الكود", "الخدمة", "المبلغ", "السبب", "الجزء", "الخصم"]} flat>
+                    {list.map((x) => <tr key={x.id}><td><CaseLink code={x.caseCode} /></td><td>{x.service}</td><td>{money(x.amount)}</td><td>{x.reason}</td><td>{x.part === "data" ? "البيانات" : "المتابعة"}</td>
+                      <td>{x.voided ? <Badge>اعتراض مقبول — الخصم رجع</Badge> : <Badge tone="bad">−{x.points}</Badge>}</td></tr>)}
+                  </Table>
+                </div>
+              );
+            })()}
             <div className="grid2">
               <Table heads={["نوع العملية", "العدد"]} flat empty="لا عمليات.">{r.byType.map(([t, n]) => <tr key={t}><td>{t}</td><td>{n}</td></tr>)}</Table>
               <Table heads={["التنفيذ", "العملية", "الحالة / الجهة", "النتيجة"]} flat empty="لا عمليات.">

@@ -369,10 +369,61 @@ model Refund {
   createdAt      DateTime    @default(now())
   settledAt      DateTime?
   settledById    String?
+  /// سبب الاسترداد من القايمة المعتمدة (الإعدادات) — فاضي للاستردادات القديمة
+  reasonKey      String      @default("")
+  /// الإجراء المتخذ تجاه الحالة (تعويض / بدون تعويض / إيقاف الخدمة …) — فاضي = لسه ما اتاخدش إجراء
+  actionKey      String      @default("")
+  actedAt        DateTime?
+  actedById      String?
+  /// السبب راجع لموظف: مين، وأي جزء في التقييم (data | follow)، وكام درجة — والخصم بيرجع لو اعتراضه اتقبل (الملاحظة اتلغت)
+  staffId        String?
+  staffPart      String      @default("")
+  points         Int         @default(0)
+  findingId      String?
+  /// اتسجل من تقرير استرداد مرفوع
+  reportId       String?
+  /// «تعويض الحالة»: استحقاق «بدل استرداد شهر …» (مرة واحدة بس لكل استرداد)
+  compEntitlementId String?  @unique
   entitlement    Entitlement @relation(fields: [entitlementId], references: [id])
 
   @@index([month])
   @@index([entitlementId])
+  @@index([caseCode])
+  @@index([staffId])
+}
+
+/// تقرير استرداد مرفوع لشهر: المعاينة (draft) ← التأكيد (الصفوف السليمة بس) — الملف الأصلي مرفق
+model RefundReport {
+  id           String    @id @default(cuid())
+  month        String
+  fileName     String    @default("")
+  attachmentId String?
+  status       String    @default("draft") // draft | applied | discarded
+  rows         Json // [{n, code, service, amount, reason, action, errors[], entitlementId, transferred, ...}]
+  accepted     Int       @default(0)
+  rejected     Int       @default(0)
+  uploadedById String
+  createdAt    DateTime  @default(now())
+  appliedAt    DateTime?
+  appliedById  String?
+
+  @@index([month])
+}
+
+/// كود اتسترد له نفس الخدمة في أكتر من شهر ← مرشح للغلق (ومابيدخلش دفعة لحد ما الموظف يختار إجراء)
+model RefundRepeat {
+  id          String    @id @default(cuid())
+  caseCode    String
+  serviceId   String
+  status      String    @default("pending") // pending | closed (غلق + إعادة بحث) | waived (تغاضي)
+  months      Json // [{month, amount, reason}]
+  createdAt   DateTime  @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+  note        String    @default("")
+
+  @@index([caseCode, serviceId, status])
+  @@index([status])
 }
 
 // ───────────── المهام ─────────────

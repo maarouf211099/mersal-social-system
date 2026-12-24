@@ -6,6 +6,9 @@ import { CYCLE_LABELS, KIND_LABELS, POLICY_LABELS, RECV_METHODS, TEAMS } from "@
 import { recvMethodsMap } from "@/lib/recv-methods";
 import { MultiSelect } from "@/components/MultiSelect";
 import { saveOpType, saveService, saveSettings } from "@/actions/admin";
+import { saveRefundCfg } from "@/actions/refunds";
+import { getRefundCfg } from "@/lib/refund-cfg-db";
+import { ACTION_KIND_LABELS } from "@/lib/refund-cfg";
 import { PageHead, Table } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 
@@ -16,12 +19,41 @@ export default async function SettingsPage() {
     prisma.decisionLine.groupBy({ by: ["serviceId"], _count: true }),
     recvMethodsMap(),
   ]);
+  const rc = await getRefundCfg();
   const people = (name: string, v: string) => <select name={name} defaultValue={v}><option value="">بدون (يسندها المشرف)</option>{names.active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>;
   const kindOpts = Object.entries(KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>);
   const cycleOpts = Object.entries(CYCLE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>);
   return (
     <>
       <PageHead title="الإعدادات" sub="كل تعديل هنا يُسجَّل في سجل التدقيق بالقيمة القديمة والجديدة." />
+      <div className="card" id="refunds"><div className="card-title"><h2>الاستردادات: الأسباب والإجراءات</h2></div>
+        <ActionForm action={saveRefundCfg}>
+          <p className="muted">السبب «راجع للموظف» بيخصم درجاته من الجزء ده في تقييم الموظف عن شهر الاسترداد (البيانات: آخر حد عدّل البيانات اللي طلعت غلط قبل الصرف أو اللي سجّلها · المتابعة: مسؤول متابعة الاستحقاق وقت الصرف). امسحي الاسم عشان تشيلي سطر.</p>
+          <Table heads={["سبب الاسترداد", "راجع للموظف؟", "الجزء في التقييم", "الدرجات"]}>
+            {[...rc.reasons, ...Array.from({ length: 3 }, () => null)].map((r, i) => (
+              <tr key={r?.key ?? `n${i}`}>
+                <td><input type="hidden" name="r_key" value={r?.key ?? ""} /><input name="r_label" defaultValue={r?.label ?? ""} placeholder={r ? "" : "سبب جديد"} aria-label="السبب" /></td>
+                <td><select name="r_staff" defaultValue={r?.staff ? "1" : "0"} aria-label="راجع للموظف"><option value="0">مش راجع للموظف</option><option value="1">راجع للموظف</option></select></td>
+                <td><select name="r_part" defaultValue={r?.part || "data"} aria-label="الجزء"><option value="data">البيانات</option><option value="follow">المتابعة</option></select></td>
+                <td><input type="number" name="r_points" min={0} max={100} defaultValue={r?.points ?? 0} style={{ width: 90 }} aria-label="الدرجات" /></td>
+              </tr>
+            ))}
+          </Table>
+          <Table heads={["الإجراء المتخذ", "اللي بيحصل"]}>
+            {[...rc.actions, ...Array.from({ length: 2 }, () => null)].map((a, i) => (
+              <tr key={a?.key ?? `n${i}`}>
+                <td><input type="hidden" name="a_key" value={a?.key ?? ""} /><input name="a_label" defaultValue={a?.label ?? ""} placeholder={a ? "" : "إجراء جديد"} aria-label="الإجراء" /></td>
+                <td><select name="a_kind" defaultValue={a?.kind ?? "none"} aria-label="نوع الإجراء">{Object.entries(ACTION_KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td>
+              </tr>
+            ))}
+          </Table>
+          <div className="fgrid">
+            <label className="field"><span>يترشح للغلق لما يتسترد له نفس الخدمة في (شهور أو أكتر)</span><input type="number" name="repeatMonths" min={2} max={12} defaultValue={rc.repeatMonths} /></label>
+            <label className="field"><span>درجة كل جزء في التقييم الشهري (قبل الخصم)</span><input type="number" name="base" min={1} max={1000} defaultValue={rc.base} /></label>
+          </div>
+          <div><Submit>حفظ إعدادات الاستردادات</Submit></div>
+        </ActionForm>
+      </div>
       <div className="card"><div className="card-title"><h2>قواعد التشغيل</h2></div>
         <ActionForm action={saveSettings}>
           <div className="fgrid">

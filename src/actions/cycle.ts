@@ -1,5 +1,8 @@
 "use server";
 
+import { applyRefundAction, chargeStaff, checkRepeat, refundHeldIds } from "@/lib/refunds";
+import { getRefundCfg } from "@/lib/refund-cfg-db";
+import { findByLabel } from "@/lib/refund-cfg";
 import { excludedEntitlementIds, excludedLineIds } from "@/lib/exclusions";
 import { prisma } from "@/lib/prisma";
 import { Prisma, type SettleHow } from "@prisma/client";
@@ -229,8 +232,11 @@ export async function sendBatch(_p: State, f: FormData): Promise<State> {
     const ents = await loadEnts({ id: { in: ids } }, st.followDays);
     // الخدمة اللي اتستبعدت بقرار لجنة مابتدخلش أي دفعة بعد قرار الاستبعاد
     const excl = await excludedEntitlementIds(ents.map((e) => e.id));
-    const ok = ents.filter((e) => canSend(e.stage) && !excl.has(e.id));
+    // كود مرشح للغلق بسبب تكرار الاسترداد ← مابيدخلش دفعة لحد ما الموظف يختار إجراء في «قائمة الغلق»
+    const heldR = await refundHeldIds(ents.map((e) => e.id));
+    const ok = ents.filter((e) => canSend(e.stage) && !excl.has(e.id) && !heldR.has(e.id));
     const blocked = ents.length - ok.length;
+    if (!ok.length && heldR.size) fail("التحديد كله أكواد مرشحة للغلق بسبب تكرار الاسترداد — اختاري الإجراء من «قائمة الغلق ← تكرار الاسترداد» الأول.");
     if (!ok.length) fail(excl.size ? "التحديد كله خدمات اتستبعدت بقرار لجنة — مينفعش تدخل دفعة." : "لا يوجد في التحديد ما يمكن إرساله. اللي بيانات استلامها ناقصة أو محتاجة تأكيد بتكمل الأول في «استكمال البيانات».");
     const cycleMonth = isMonth(str(f, "m")) ? str(f, "m") : "";
     const byKind = new Map<Kind, typeof ok>();
@@ -256,7 +262,7 @@ export async function sendBatch(_p: State, f: FormData): Promise<State> {
       }
     });
     const missing = ents.filter((e) => e.stage === "missing").length;
-    return `أُرسلت ${ok.length} حالة (${codes.join("، ")}) ونزلت المتابعة${blocked ? ` · لم تُرسل ${blocked}${missing ? ` (منها ${missing} بيانات استلام ناقصة)` : ""} لأنها غير جاهزة` : ""}. شيت الدفعة Excel في «دفعات الشهر».`;
+    return `أُرسلت ${ok.length} حالة (${codes.join("، ")}) ونزلت المتابعة${blocked ? ` · لم تُرسل ${blocked}${missing ? ` (منها ${missing} بيانات استلام ناقصة)` : ""}${heldR.size ? ` (منها ${heldR.size} مرشحة للغلق بسبب تكرار الاسترداد)` : ""} لأنها غير جاهزة` : ""}. شيت الدفعة Excel في «دفعات الشهر».`;
   });
 }
 
@@ -375,17 +381,26 @@ export async function recordRefund(_p: State, f: FormData): Promise<State> {
     if (amount > max + 0.001) fail(`المبلغ المسترد أكبر من المتبقي من التحويل (${money(max)} ج).`);
     if (!date || !reason) fail("تاريخ الاسترداد وسببه إلزاميان.");
     const full = e!.refundTotal + amount >= e!.transferred - 0.001;
+    const rcfg = await getRefundCfg();
+    let actNote = "";
     await prisma.$transaction(async (tx) => {
       // نقفل الاستحقاق ونعيد حساب المسترد جوه المعاملة — استردادين في نفس اللحظة مايعدّوش قيمة التحويل
       await tx.$queryRaw`SELECT id FROM "Entitlement" WHERE id = ${id} FOR UPDATE`;
       const done = await tx.refund.aggregate({ where: { entitlementId: id }, _sum: { amount: true } });
       if (amount > e!.transferred - Number(done._sum.amount ?? 0) + 0.001) fail("اتسجل استرداد تاني على الاستحقاق ده دلوقتي. حدّث الصفحة وراجع المتبقي.");
-      await tx.refund.create({ data: { entitlementId: id, caseCode: e!.caseCode, month: e!.month, transferAmount: e!.transferred, amount, date: date!, reason, ref: e!.transfer?.ref ?? "", type: full ? "full" : "partial", settlement: settle, how, note, userId: u.id, ...(settle === "settled" ? { settledAt: new Date(), settledById: u.id } : {}) } });
+      const rsn = findByLabel(rcfg.reasons, reason);
+      const created = await tx.refund.create({ data: { reasonKey: rsn?.key ?? "", entitlementId: id, caseCode: e!.caseCode, month: e!.month, transferAmount: e!.transferred, amount, date: date!, reason, ref: e!.transfer?.ref ?? "", type: full ? "full" : "partial", settlement: settle, how, note, userId: u.id, ...(settle === "settled" ? { settledAt: new Date(), settledById: u.id } : {}) } });
       if (full && settle === "settled") await applyPolicy(tx, id, how, u.id, `استرداد كلي: ${reason}`);
+      // نفس قواعد تقرير الاسترداد: الخصم على الموظف المسؤول + تكرار الاسترداد ← قائمة الغلق + الإجراء
+      if (rsn) await chargeStaff(tx, created.id, rsn, st.assign.follow, u.id);
+      const rr = await checkRepeat(tx, e!.caseCode, e!.line.serviceId, rcfg);
+      const act = findByLabel(rcfg.actions, str(f, "action")) ?? rcfg.actions.find((a) => a.key === str(f, "action"));
+      if (act && !(act.kind === "compensate" && rr)) actNote = await applyRefundAction(tx, created.id, act, u.id, { needsConfirm: rsn?.part === "data" });
+      if (rr) actNote = [actNote, "الكود اترشح للغلق بسبب تكرار الاسترداد (في «قائمة الغلق»)"].filter(Boolean).join(" · ");
       await logOp(tx, u.id, AUTO_OPS.refund, { caseCode: e!.caseCode, date: date!, result: `${full ? "كلي" : "جزئي"} · ${money(amount)} ج · ${reason}`, ref: id });
       await logAudit(tx, u.id, "refund", e!.caseCode, { month: e!.month, amount, transferred: e!.transferred, type: full ? "full" : "partial", reason });
     });
-    return `سُجل الاسترداد (${full ? "كلي" : "جزئي"}). صافي المصروف تحدّث تلقائياً.`;
+    return `سُجل الاسترداد (${full ? "كلي" : "جزئي"}). صافي المصروف تحدّث تلقائياً.${actNote ? ` ${actNote}.` : ""}`;
   });
 }
 

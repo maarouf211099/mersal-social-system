@@ -7,12 +7,13 @@ import { loadEnt } from "@/lib/entitlements";
 import { getSettings } from "@/lib/settings";
 import { userNames } from "@/lib/users";
 import { canFollow, followRequired } from "@/lib/stage";
-import { NOTPAID_REASONS, POLICY_LABELS, RECV_METHODS, REFUND_REASONS, REFUND_TYPE_LABELS, SETTLEMENT_LABELS, TASK_STATUS_LABELS } from "@/lib/constants";
+import { NOTPAID_REASONS, POLICY_LABELS, RECV_METHODS, REFUND_TYPE_LABELS, SETTLEMENT_LABELS, TASK_STATUS_LABELS } from "@/lib/constants";
 import { addMonths, fmtMonth, todayISO } from "@/lib/months";
 import { fmtDate, fmtTs, money } from "@/lib/format";
 import { approveHold, confirmData, editMonth, resetMonth, followCall, followNotPaid, recordRefund, recordTransfer, resendCard, setStuck } from "@/actions/cycle";
 import { correctTransfer } from "@/actions/corrections";
 import { isoDate } from "@/lib/format";
+import { getRefundCfg } from "@/lib/refund-cfg-db";
 import { CaseLink, PageHead, StageBadge } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { CaseFields, RecvFields } from "@/components/CaseFields";
@@ -29,6 +30,7 @@ export default async function EntitlementPage({ params, searchParams }: { params
   const { id } = await params;
   const openEdit = (await searchParams).edit === "1";
   const st = await getSettings();
+  const rcfg = await getRefundCfg();
   const e = await loadEnt(id, st.followDays);
   if (!e) notFound();
   const [c, attempts, refunds, tasks, prev, names, batch, files] = await Promise.all([
@@ -228,7 +230,8 @@ export default async function EntitlementPage({ params, searchParams }: { params
             <div className="row" style={{ marginTop: 10 }}>
               <label className="field"><span>المبلغ المسترد *</span><input type="number" name="amount" defaultValue={e.transferred - e.refundTotal} /></label>
               <label className="field"><span>تاريخ الاسترداد *</span><input type="date" name="date" defaultValue={today} /></label>
-              <label className="field"><span>السبب *</span><select name="reason" defaultValue=""><option value="">اختار</option>{REFUND_REASONS.map((x) => <option key={x}>{x}</option>)}</select></label>
+              <label className="field"><span>السبب *</span><select name="reason" defaultValue=""><option value="">اختار</option>{rcfg.reasons.map((x) => <option key={x.key}>{x.label}</option>)}</select></label>
+              <label className="field"><span>الإجراء المتخذ</span><select name="action" defaultValue=""><option value="">لسه (يفضل معلق)</option>{rcfg.actions.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label>
               <label className="field"><span>حالة التسوية</span><select name="settlement" defaultValue="pending"><option value="pending">معلقة</option><option value="settled">تمت التسوية</option></select></label>
               <label className="field"><span>معالجة الاستحقاق غير المستلم</span><select name="how" defaultValue={st.policy}>{policyOpts}</select></label>
             </div>

@@ -1,5 +1,8 @@
 import type { Sheet } from "./xlsx";
 import "server-only";
+import { getRefundCfg } from "./refund-cfg-db";
+import { PART_LABELS, REFUND_TEMPLATE_HEADS } from "./refund-cfg";
+import type { RRow } from "./refunds";
 import { vals } from "./multi";
 import { prisma } from "./prisma";
 import { getSettings } from "./settings";
@@ -29,6 +32,20 @@ export async function exportRows(kind: string, m: string, f: Filter, extra: Reco
       rows: [["الكود", "الاسم", "رقم الهاتف", "الناقص", "الخدمات", "القرار", "محاولات بدون رد", "آخر محاولة", "المسؤول"],
         ...rows.map((r) => [r.code, r.name, r.phone, r.missing.join("، "), r.ents.map((e) => e.serviceName + (isAll ? ` (${fmtMonth(e.month)})` : e.month !== m ? ` (مؤجل ${fmtMonth(e.month)})` : "")).join(" + "),
           r.ents.map((e) => `${e.line.decision.no} · ${e.serviceName} ${Number(e.line.amount)} ج · ${fmtMonth(e.line.startMonth)} ← ${fmtMonth(e.line.endMonth)}`).join(" + "), r.tries, r.lastTry ? fmtTs(r.lastTry) : "", r.assignee ? names.name(r.assignee) : ""])] };
+  }
+  if (kind === "refund-template") {
+    const cfg = await getRefundCfg();
+    return { name: "نموذج-تقرير-الاسترداد", sheets: [
+      { name: "التقرير", rows: [REFUND_TEMPLATE_HEADS, ["12345", 500, "كفالة شهرية", cfg.reasons[0]?.label ?? "", cfg.actions[0]?.label ?? ""]] },
+      { name: "الأسباب المعتمدة", rows: [["سبب الاسترداد", "راجع للموظف؟", "الجزء في التقييم", "الدرجات"], ...cfg.reasons.map((r) => [r.label, r.staff ? "نعم" : "لا", PART_LABELS[r.part] ?? "—", r.points || ""])] },
+      { name: "الإجراءات المعتمدة", rows: [["الإجراء المتخذ"], ...cfg.actions.map((a) => [a.label])] },
+    ], rows: [REFUND_TEMPLATE_HEADS] };
+  }
+  if (kind === "refund-rejected") {
+    const rep = await prisma.refundReport.findUnique({ where: { id: extra.id ?? "" } });
+    if (!rep) throw new Error("نوع تصدير غير معروف");
+    const bad = (rep.rows as unknown as RRow[]).filter((r) => r.errors?.length);
+    return { name: `المرفوض-${rep.month}`, rows: [[...REFUND_TEMPLATE_HEADS, "سبب الرفض"], ...bad.map((r) => [r.code, r.amount ?? "", r.service, r.reason, r.action, r.errors.join(" · ")])] };
   }
   if (kind === "closing") {
     if (extra.view === "closed") {
