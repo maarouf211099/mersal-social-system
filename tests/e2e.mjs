@@ -1030,6 +1030,47 @@ if (process.env.DATABASE_URL) {
   await db.$disconnect();
 }
 
+// ── «عدم تسليم» على اللي اتبعت (ماوصلش) واللي اتوقف بقرار — و«رجوع» بيرجّعهم زي ما كانوا؛ اللي اتحوّل له فلوس ← استرداد
+if (process.env.DATABASE_URL) {
+  const { PrismaClient } = createRequire(import.meta.url)("@prisma/client");
+  const db = new PrismaClient();
+  const svc = await db.service.findFirst({ where: { name: "كفالة شهرية" } });
+  const mkE = async (code, extra, lineExtra = {}) => {
+    await db.case.create({ data: { code, name: `حالة عدم تسليم ${code}`, phone: "01000000000" } });
+    const d = await db.decision.create({ data: { no: `SK-${code}`, caseCode: code, issueDate: new Date(Date.now() - 60 * 864e5), status: "active",
+      lines: { create: [{ caseCode: code, serviceId: svc.id, amount: 300, months: 6, startMonth: addM(month, -1), endMonth: addM(month, 4), recvMethod: "البريد", recvName: "مستلم", recvPhone: "01000000000", ...lineExtra }] } }, include: { lines: true } });
+    return db.entitlement.create({ data: { lineId: d.lines[0].id, decisionId: d.id, caseCode: code, month, baseAmount: 300, amount: 300, ...extra } });
+  };
+  const eSent = await mkE("6200", { sentAt: new Date() });
+  const eStop = await mkE("6201", { stoppedAt: new Date(), stoppedReason: "إيقاف القرار: تجربة" }, { status: "stopped", stoppedAt: new Date() });
+  const ePaid = await mkE("6202", { sentAt: new Date() });
+  await db.transfer.create({ data: { entitlementId: ePaid.id, amount: 300, method: "محفظة", date: new Date(), ref: "TR-6202" } });
+  const skipFor = async (q) => {
+    await go(`/cycle?m=${month}&q=${q}`);
+    for (const cb of await p.locator('table input[name="ids"]').all()) await cb.check();
+    await p.locator(".cycle-actions select").selectOption("skip");
+    await p.locator('.cycle-actions textarea[name="reason"]').fill("ماوصلتش للمستفيد");
+    return submit("تسجيل عدم التسليم");
+  };
+  const m1 = await skipFor("6200");
+  const a1 = await db.entitlement.findUnique({ where: { id: eSent.id } });
+  ok(m1.includes("اتسجل عدم تسليم 1") && m1.includes("كان متبعت") && a1.stoppedAt && a1.sentAt, `«عدم تسليم» على حالة اتبعتت (${m1.slice(0, 100)})`);
+  const m2 = await skipFor("6201");
+  const a2 = await db.entitlement.findUnique({ where: { id: eStop.id } });
+  ok(m2.includes("اتسجل عدم تسليم 1") && a2.stoppedReason.startsWith("لم يُسلَّم هذا الشهر: ماوصلتش") && a2.stoppedReason.endsWith("إيقاف القرار: تجربة"), `«عدم تسليم» على حالة متوقفة بقرار (${m2.slice(0, 100)})`);
+  const m3 = await skipFor("6202");
+  ok(m3.includes("استرداد"), `اللي اتحوّل له فلوس ← بيقول سجّلي استرداد (${m3.slice(0, 100)})`);
+  for (const q of ["6200", "6201"]) {
+    await go(`/cycle?m=${month}&q=${q}`);
+    for (const cb of await p.locator('table input[name="ids"]').all()) await cb.check();
+    await p.locator(".cycle-actions select").selectOption("undo");
+    await submit("رجوع المحدد لطبيعته");
+  }
+  const b1 = await db.entitlement.findUnique({ where: { id: eSent.id } }), b2 = await db.entitlement.findUnique({ where: { id: eStop.id } });
+  ok(!b1.stoppedAt && b1.sentAt && b2.stoppedAt && b2.stoppedReason === "إيقاف القرار: تجربة", "«رجوع»: المتبعتة رجعت متبعتة، والمتوقفة رجعت متوقفة بسببها القديم");
+  await db.$disconnect();
+}
+
 ok(errors.length === 0, `أخطاء المتصفح: ${errors.length ? errors.join(" | ") : "لا يوجد"}`);
 await browser.close();
 console.log(failures ? `\n✖ ${failures} فشل` : "\n✔ كل الاختبارات نجحت");

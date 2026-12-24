@@ -13,6 +13,19 @@ const near = (op: Operation) => ({ gte: new Date(op.createdAt.getTime() - WINDOW
 
 export const SKIP_PREFIX = "لم يُسلَّم هذا الشهر";
 export const SKIP_TASK_PREFIX = "أُلغيت: لم يُسلَّم هذا الشهر";
+/** «عدم تسليم» على استحقاق كان موقوف بسبب تاني (إيقاف قرار / استبعاد…) — السبب القديم بيتحفظ بعد العلامة دي ويرجع مع «رجوع» */
+export const SKIP_STOP_WAS = " · كان موقوف: ";
+/** رجوع عن «عدم تسليم»: الاستحقاق يرجع زي ما كان (شغال / متبعت / موقوف بسببه القديم) والمهام اللي اتلغت بسببه ترجع */
+export async function reopenSkip(tx: Prisma.TransactionClient, ents: { id: string; stoppedAt: Date | null; stoppedReason: string }[]) {
+  const mine = ents.filter((e) => e.stoppedAt && e.stoppedReason.startsWith(SKIP_PREFIX));
+  const plain = mine.filter((e) => !e.stoppedReason.includes(SKIP_STOP_WAS)).map((e) => e.id);
+  if (plain.length) await tx.entitlement.updateMany({ where: { id: { in: plain } }, data: { stoppedAt: null, stoppedReason: "" } });
+  for (const e of mine.filter((x) => x.stoppedReason.includes(SKIP_STOP_WAS)))
+    await tx.entitlement.update({ where: { id: e.id }, data: { stoppedReason: e.stoppedReason.slice(e.stoppedReason.indexOf(SKIP_STOP_WAS) + SKIP_STOP_WAS.length) } });
+  const ids = mine.map((e) => e.id);
+  if (ids.length) await tx.task.updateMany({ where: { entitlementId: { in: ids }, status: "cancelled", result: { startsWith: SKIP_TASK_PREFIX } }, data: { status: "new", result: "", completedAt: null, completedById: null } });
+  return ids.length;
+}
 const DEFER = "تأجيل صرف للشهر القادم", SKIP = "عدم تسليم هذا الشهر";
 const SEND_TYPES: string[] = [AUTO_OPS.send, AUTO_OPS.sendCard, AUTO_OPS.sendInKind, AUTO_OPS.serviceDone];
 
@@ -154,7 +167,7 @@ export async function undoOp(tx: Tx, op: Operation): Promise<string> {
   const meta = (log?.meta ?? {}) as { ids?: string[]; prevStop?: Record<string, string>; prevDefer?: Record<string, string | null> };
   const ids = Array.isArray(meta.ids) ? meta.ids : [];
   if (!ids.length) fail("مالقيناش الاستحقاقات بتاعة العملية دي في السجل.");
-  const ents = await tx.entitlement.findMany({ where: { id: { in: ids }, sentAt: null, legacySent: false } });
+  const ents = await tx.entitlement.findMany({ where: { id: { in: ids }, ...(op.type === DEFER ? { sentAt: null, legacySent: false } : {}) } });
   if (!ents.length) fail("كل الاستحقاقات دي اتبعتت بعد كده — مينفعش التراجع.");
   if (op.type === DEFER) {
     const back = ents.filter((e) => e.deferredAt).map((e) => e.id);
@@ -164,9 +177,7 @@ export async function undoOp(tx: Tx, op: Operation): Promise<string> {
     for (const e of ents) if (prev[e.id]) await tx.entitlement.update({ where: { id: e.id }, data: { stoppedAt: new Date(), stoppedReason: prev[e.id] } });
     return `التأجيل اتشال عن ${back.length} استحقاق ورجع لشهره.`;
   }
-  const back = ents.filter((e) => e.stoppedAt && e.stoppedReason.startsWith(SKIP_PREFIX)).map((e) => e.id);
-  await tx.entitlement.updateMany({ where: { id: { in: back } }, data: { stoppedAt: null, stoppedReason: "" } });
-  await tx.task.updateMany({ where: { entitlementId: { in: back }, status: "cancelled", result: { startsWith: SKIP_TASK_PREFIX } }, data: { status: "new", result: "", completedAt: null, completedById: null } });
+  const n = await reopenSkip(tx, ents);
   // كان مؤجل قبل «عدم التسليم» ← التأجيل بيفضل زي ما هو (مابيتلمسش في الاتنين)
-  return `«عدم التسليم» اتشال عن ${back.length} استحقاق ورجع طبيعي.`;
+  return `«عدم التسليم» اتشال عن ${n} استحقاق ورجع زي ما كان.`;
 }

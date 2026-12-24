@@ -6,7 +6,7 @@ import { findByLabel } from "@/lib/refund-cfg";
 import { excludedEntitlementIds, excludedLineIds } from "@/lib/exclusions";
 import { prisma } from "@/lib/prisma";
 import { Prisma, type SettleHow } from "@prisma/client";
-import { SKIP_PREFIX, SKIP_TASK_PREFIX } from "@/lib/undo-op";
+import { SKIP_PREFIX, SKIP_STOP_WAS, SKIP_TASK_PREFIX, reopenSkip } from "@/lib/undo-op";
 import { addDays, dateOf, fail, num, run, str, strs, type State } from "@/lib/action";
 import { AUTO_OPS, POLICY_LABELS, RECV_METHODS, WALLET_METHODS } from "@/lib/constants";
 import { applyCaseChanges, applyLineRecv, readCaseFields, readRecvFields } from "@/lib/case-changes";
@@ -485,13 +485,19 @@ export async function resendCard(_p: State, f: FormData): Promise<State> {
 // الإيقاف بأي سبب تاني (قرار اتوقف / استبعاد لجنة…) مابيتلمسش من هنا.
 /** استحقاقات الشهر اللي لسه ماتبعتتش: الشغالة + اللي اتسجل لها «عدم تسليم» من هنا */
 const changeable = (ids: string[]) => prisma.entitlement.findMany({
-  where: { id: { in: ids }, sentAt: null, legacySent: false, OR: [{ stoppedAt: null }, { stoppedReason: { startsWith: SKIP_PREFIX } }] },
+  where: { id: { in: ids }, sentAt: null, legacySent: false, OR: [{ stoppedAt: null }, { stoppedReason: { startsWith: SKIP_PREFIX }, NOT: { stoppedReason: { contains: SKIP_STOP_WAS } } }] },
 });
-/** «عدم تسليم» يترجع: الاستحقاق يرجع شغال، والمهام اللي اتلغت بسببه ترجع */
+/** «عدم تسليم» يترجع: الاستحقاق يرجع زي ما كان، والمهام اللي اتلغت بسببه ترجع */
 async function reopenSkipped(tx: Prisma.TransactionClient, ids: string[]) {
   if (!ids.length) return;
-  await tx.entitlement.updateMany({ where: { id: { in: ids } }, data: { stoppedAt: null, stoppedReason: "" } });
-  await tx.task.updateMany({ where: { entitlementId: { in: ids }, status: "cancelled", result: { startsWith: SKIP_TASK_PREFIX } }, data: { status: "new", result: "", completedAt: null, completedById: null } });
+  await reopenSkip(tx, await tx.entitlement.findMany({ where: { id: { in: ids } }, select: { id: true, stoppedAt: true, stoppedReason: true } }));
+}
+/** «عدم تسليم» ينفع على أي استحقاق في الشهر — حتى اللي اتبعت (ماوصلش للمستفيد) أو اتوقف بقرار (السبب القديم بيتحفظ ويرجع مع «رجوع»)؛
+ *  إلا اللي اتحوّل له فلوس: ده بيتسجل له «استرداد» */
+async function skippable(ids: string[]) {
+  const all = await prisma.entitlement.findMany({ where: { id: { in: ids } }, include: { transfer: { select: { id: true } }, line: { select: { service: { select: { kind: true } } } } } });
+  const paid = all.filter((e) => e.transfer || (e.legacySent && e.line.service.kind === "financial"));
+  return { ents: all.filter((e) => !paid.includes(e)), paid: paid.length };
 }
 
 /** تأجيل للشهر القادم: بيطلع من دفعة شهره ويظهر في الشهر اللي بعده «مؤجل» بالسبب (حتى لو كان متسجل «عدم تسليم») */
@@ -519,16 +525,24 @@ export async function skipEnts(_p: State, f: FormData): Promise<State> {
     const ids = strs(f, "ids"), reason = str(f, "reason");
     if (!ids.length) fail("حدد حالة واحدة على الأقل.");
     if (!reason) fail("اكتب سبب عدم التسليم.");
-    const ents = await changeable(ids);
-    if (!ents.length) fail("مفيش في التحديد حاجة ينفع تتسجل (اللي اتبعت، أو اتوقف بقرار، مينفعش).");
+    const { ents, paid } = await skippable(ids);
+    if (!ents.length) fail(paid ? "المحدد كله اتحوّل له فلوس — سجّلي له «استرداد» من صفحة الاستحقاق أو تقرير الاسترداد بدل «عدم التسليم»." : "مفيش في التحديد حاجة ينفع تتسجل.");
     const entIds = ents.map((e) => e.id);
+    const now = new Date();
     await prisma.$transaction(async (tx) => {
-      await tx.entitlement.updateMany({ where: { id: { in: entIds } }, data: { stoppedAt: new Date(), stoppedReason: `${SKIP_PREFIX}: ${reason}` } });
+      for (const e of ents) {
+        // كان موقوف بسبب تاني ← السبب القديم بيتحفظ (ويرجع مع «رجوع»)؛ كان «عدم تسليم» قبل كده ← السبب بيتحدّث بس
+        const old = !e.stoppedAt ? "" : e.stoppedReason.startsWith(SKIP_PREFIX)
+          ? (e.stoppedReason.includes(SKIP_STOP_WAS) ? e.stoppedReason.slice(e.stoppedReason.indexOf(SKIP_STOP_WAS) + SKIP_STOP_WAS.length) : "")
+          : e.stoppedReason || "إيقاف";
+        await tx.entitlement.update({ where: { id: e.id }, data: { stoppedAt: e.stoppedAt ?? now, stoppedReason: `${SKIP_PREFIX}: ${reason}${old ? SKIP_STOP_WAS + old : ""}` } });
+      }
       await tx.task.updateMany({ where: { entitlementId: { in: entIds }, status: { in: ["new", "in_progress", "stuck"] } }, data: { status: "cancelled", result: `${SKIP_TASK_PREFIX} · ${reason}` } });
       await logOp(tx, u.id, "عدم تسليم هذا الشهر", { caseCode: ents.length === 1 ? ents[0].caseCode : null, result: `${ents.length} استحقاق`, notes: reason, count: ents.length });
       await logAudit(tx, u.id, "ent_skipped", ents.length === 1 ? ents[0].caseCode : `${ents.length} استحقاق`, { ids: entIds, reason });
     });
-    return `اتسجل عدم تسليم ${ents.length} هذا الشهر (مش هيترحّل).${ids.length > ents.length ? ` (${ids.length - ents.length} مينفعش)` : ""}`;
+    const sent = ents.filter((e) => e.sentAt || e.legacySent).length;
+    return `اتسجل عدم تسليم ${ents.length} هذا الشهر (مش هيترحّل)${sent ? ` — منهم ${sent} كان متبعت` : ""}.${paid ? ` (${paid} اتحوّل لهم فلوس — دول بيتسجل لهم «استرداد»)` : ""}`;
   });
 }
 
@@ -537,9 +551,9 @@ export async function undoDeferSkip(_p: State, f: FormData): Promise<State> {
   return run("send", async (u) => {
     const ids = strs(f, "ids");
     if (!ids.length) fail("حدد حالة واحدة على الأقل.");
-    const ents = (await changeable(ids)).filter((e) => e.stoppedAt || e.deferredAt);
+    const ents = (await prisma.entitlement.findMany({ where: { id: { in: ids } } })).filter((e) => (e.stoppedAt && e.stoppedReason.startsWith(SKIP_PREFIX)) || (e.deferredAt && !e.sentAt && !e.legacySent));
     if (!ents.length) fail("مفيش في التحديد حاجة مؤجلة أو متسجل لها «عدم تسليم» (لسه ماتبعتتش).");
-    const skipped = ents.filter((e) => e.stoppedAt).map((e) => e.id), deferred = ents.filter((e) => e.deferredAt).map((e) => e.id);
+    const skipped = ents.filter((e) => e.stoppedAt && e.stoppedReason.startsWith(SKIP_PREFIX)).map((e) => e.id), deferred = ents.filter((e) => e.deferredAt && !e.sentAt && !e.legacySent).map((e) => e.id);
     await prisma.$transaction(async (tx) => {
       await reopenSkipped(tx, skipped);
       if (deferred.length) await tx.entitlement.updateMany({ where: { id: { in: deferred } }, data: { deferredAt: null, deferredById: null, deferReason: "" } });
