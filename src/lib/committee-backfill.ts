@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import { logAudit } from "./ops";
 import { nextDecisionNo } from "./decision-no";
+import { renewCandidates } from "./renew";
 
 const KEY = "committee_exclude_backfill_v1";
 
@@ -44,4 +45,28 @@ export async function backfillCommitteeExclusions() {
   }
   await prisma.setting.create({ data: { key: KEY, value: { created, added, at: new Date().toISOString() } } });
   console.log(`[committee-backfill] قرارات استبعاد اتسجلت: ${created} جديد · ${added} سطر اتضاف`);
+}
+
+const RENEW_KEY = "committee_renew_backfill_v1";
+/** مرة واحدة: قرارات لجنة اتأكدت وهي تجديد لقرار قديم بنفس الخدمة (اتبعت للتجديد / خلص) — ماكانتش بتتربط بيه
+ *  فالقديم كان بيفضل في «التجديد» مستني. دلوقتي بيتربط ويبقى «تم التجديد» (زي التأكيد الجديد بالظبط). */
+export async function backfillCommitteeRenewals() {
+  if (await prisma.setting.findUnique({ where: { key: RENEW_KEY } })) return;
+  const cds = await prisma.committeeDecision.findMany({ where: { status: "confirmed", decisionId: { not: null } }, select: { committeeRef: true, caseCode: true, decisionId: true, confirmedById: true } });
+  let linked = 0;
+  for (const cd of cds) {
+    const d = await prisma.decision.findUnique({ where: { id: cd.decisionId! }, include: { lines: { where: { status: { not: "withdrawn" } }, select: { serviceId: true, startMonth: true } } } });
+    if (!d || d.renewOfId || !d.lines.length) continue;
+    const start = d.lines.map((l) => l.startMonth).sort()[0];
+    const hit = (await renewCandidates(prisma, d.caseCode, [...new Set(d.lines.map((l) => l.serviceId))], start, d.id))[0];
+    if (!hit) continue;
+    await prisma.$transaction(async (tx) => {
+      await tx.decision.update({ where: { id: d.id }, data: { renewOfId: hit.decision.id } });
+      const done = await tx.decision.updateMany({ where: { id: hit.decision.id, renewalStatus: { in: ["none", "sent"] } }, data: { renewalStatus: "renewed", renewalAt: new Date(), renewalById: cd.confirmedById, renewalNote: `قرار لجنة #${cd.committeeRef} · ${d.no}` } });
+      if (done.count) await logAudit(tx, null, "decision_renewed", d.caseCode, { no: d.no, old: hit.decision.no, via: `قرار لجنة #${cd.committeeRef} (ربط بأثر رجعي)` });
+    });
+    linked++;
+  }
+  await prisma.setting.create({ data: { key: RENEW_KEY, value: { linked, at: new Date().toISOString() } } });
+  console.log(`[committee-backfill] قرارات لجنة اتربطت بالقرار اللي جددته: ${linked}`);
 }

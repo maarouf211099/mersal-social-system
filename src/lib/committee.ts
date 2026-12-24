@@ -9,7 +9,8 @@ import { addMonths, suggestStart, todayISO } from "./months";
  * بالسر المشترك CASES_LINK_SECRET (= SOCIAL_LINK_SECRET هناك). السحب كل ساعة (instrumentation) + زرار «اسحب دلوقتي».
  * المرجع: committee_ref = decision_id في مرسال، والإصدار = updated_at هناك (نص بيرجع زي ما هو في الطلب الجاي).
  */
-export type CLine = { service: string; action: "grant" | "exclude"; amount: number | null; qty: number | null; months: number | null; note: string; /** اتضافت هنا (مش من سطور اللجنة) */ local?: boolean };
+export type CLine = { service: string; action: "grant" | "exclude"; amount: number | null; qty: number | null; months: number | null; note: string; /** اتضافت هنا (مش من سطور اللجنة) */ local?: boolean;
+  /** تصحيح إجراء سطر اللجنة (محلي) */ fix?: boolean; /** الإجراء اللي اللجنة بعتته قبل التصحيح */ fixedFrom?: "grant" | "exclude" };
 export type CItem = {
   decision_id: number; case_code: string; case_name: string; decision_date: string | null; committee_type: string; general_status: string;
   decision_text: string; social_lines: CLine[]; deleted: boolean; version: string;
@@ -38,7 +39,7 @@ export function cleanLines(raw: unknown): CLine[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((l) => l && typeof l === "object").map((l: Record<string, unknown>) => ({
     service: String(l.service ?? "").trim(), action: l.action === "exclude" ? "exclude" as const : "grant" as const,
-    amount: num(l.amount), qty: num(l.qty), months: num(l.months), note: String(l.note ?? "").trim(),
+    amount: num(l.amount), qty: num(l.qty), months: num(l.months), note: String(l.note ?? "").trim(), ...(l.fix ? { fix: true } : {}),
   })).filter((l) => l.service);
 }
 /** عدد سطور «اختيار الخدمات» في القرار اللي جه من غير سطور */
@@ -46,10 +47,17 @@ export const LOCAL_ROWS = 8;
 /** الخدمات اللي هتتنفذ: سطور اللجنة + اللي الفريق ضافه هنا (خدمة في نص القرار ومش في السطور — أو القرار كله من غير سطور).
  *  الخدمة المضافة اللي اللجنة بعتتها بعد كده بنفس الإجراء بتتشال (سطر اللجنة هو اللي بيتنفذ). */
 export const effLines = (cd: Pick<CommitteeDecision, "lines" | "localLines">): CLine[] => {
-  const src = cleanLines(cd.lines);
-  const key = (l: CLine) => `${l.action}|${l.service.replace(/\s+/g, " ").trim()}`;
+  const nm = (x: string) => x.replace(/\s+/g, " ").trim();
+  const key = (l: CLine) => `${l.action}|${nm(l.service)}`;
+  const loc = cleanLines(cd.localLines);
+  // «تصحيح الإجراء»: سطر محلي بنفس الخدمة وإجراء عكس سطر اللجنة (اللجنة سمّعت استبعاد «صرف» أو العكس) ← بيحل محله
+  const fixes = loc.filter((l) => l.fix);
+  const src = cleanLines(cd.lines).flatMap((l) => {
+    const f = fixes.find((x) => nm(x.service) === nm(l.service) && x.action !== l.action);
+    return f ? [{ ...l, action: f.action, months: f.action === "exclude" ? null : l.months, local: true, fixedFrom: l.action }] : [l];
+  });
   const have = new Set(src.map(key));
-  return [...src, ...cleanLines(cd.localLines).filter((l) => !have.has(key(l))).map((l) => ({ ...l, local: true }))];
+  return [...src, ...loc.filter((l) => !l.fix && !have.has(key(l))).map((l) => ({ ...l, local: true }))];
 };
 /** قرار من غير سطور من اللجنة (الخدمات بتتختار هنا) */
 export const noSourceLines = (cd: Pick<CommitteeDecision, "lines">) => cleanLines(cd.lines).length === 0;

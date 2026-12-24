@@ -5,6 +5,7 @@ import { addMonths, fmtMonth } from "./months";
 import { dueMonth, effLines, type CLine } from "./committee";
 import { recvDefaults } from "./case-changes";
 import type { Recv } from "./recv";
+import { renewCandidates } from "./renew";
 
 /** خطة تنفيذ قرار لجنة (نفس الحساب في شاشة التأكيد وفي التأكيد نفسه) */
 export type PlanLine = CLine & {
@@ -14,7 +15,11 @@ export type PlanLine = CLine & {
   overlap: string; recv: Recv | null;
   /** قرارات سارية بنفس الخدمة: بتتقفل على آخر شهر اتبعت للحالة (closeAt = null ← مااتبعتش منها حاجة فبتتلغي) */
   replaces: { lineId: string; decisionId: string; decisionNo: string; startMonth: string; endMonth: string; closeAt: string | null }[];
+  /** قرار قديم بنفس الخدمة خلص أو اتبعت للتجديد (من غير تداخل) ← القرار ده تجديد ليه */
+  renews: RenewHit | null;
 };
+export type RenewHit = { decisionId: string; decisionNo: string; startMonth: string; endMonth: string; status: string; renewalStatus: string };
+
 export async function planOf(cd: CommitteeDecision) {
   const due = dueMonth(cd.decisionDate);
   const lines = effLines(cd);
@@ -52,7 +57,12 @@ export async function planOf(cd: CommitteeDecision) {
       if (start !== s0) overlap += ` · الجديد بيبدأ ${fmtMonth(start)} بدل ${fmtMonth(s0)} (عشان ${fmtMonth(s0)} اتبعت في القديم)`;
     }
     const recv = svc && l.action === "grant" && caseExists ? await recvDefaults(prisma, cd.caseCode, svc.id) : null;
-    out.push({ ...l, i, svc, start, end, start0, end0, months, amountN: l.amount ?? 0, note, overlap, recv, replaces });
+    let renews: RenewHit | null = null;
+    if (svc && l.action === "grant" && start0 && caseExists) {
+      const hit = (await renewCandidates(prisma, cd.caseCode, [svc.id], start0)).find((x) => !replaces.some((r) => r.lineId === x.id));
+      if (hit) renews = { decisionId: hit.decision.id, decisionNo: hit.decision.no, startMonth: hit.startMonth, endMonth: hit.endMonth, status: hit.decision.status, renewalStatus: hit.decision.renewalStatus };
+    }
+    out.push({ ...l, i, svc, start, end, start0, end0, months, amountN: l.amount ?? 0, note, overlap, recv, replaces, renews });
   }
   const problems = [
     ...(!due ? ["القرار مالوش تاريخ — اطلب تصحيح للجنة"] : []),

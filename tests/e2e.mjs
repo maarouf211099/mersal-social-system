@@ -788,6 +788,35 @@ if (process.env.CASES_MOCK_PORT) {
   await go("/cases/6002");
   const c6002 = await p.locator("main").textContent();
   ok(c6002.includes("كارت كازيون") && c6002.includes("استبعاد بقرار لجنة #9007") && c6002.includes("مكالمة تأكيد البيانات"), "الصرف والاستبعاد اتسجلوا في نفس القرار، والحالة نزلت لمكالمة تأكيد البيانات");
+  // اللجنة سمّعت الاستبعاد «صرف» ← تنبيه + «دي استبعاد مش صرف» ← بيتسجل استبعاد
+  put({ decision_id: 9010, case_code: "6011", decision_date: todayC, decision_text: "التكفل بالعلاج (استبعاد الحالة من الكارت الغذائي لعدم الاستحقاق)", social_lines: [{ service: "كارت كازيون (الكارت الغذائي)", action: "grant", amount: null, qty: 1, months: 12, note: "" }] });
+  // تجديد لقرار قديم بنفس الخدمة اتبعت للتجديد واتوقف ← «تجديد لقرار …» والقديم يبقى «تم التجديد»
+  if (process.env.DATABASE_URL) {
+    const { PrismaClient } = createRequire(import.meta.url)("@prisma/client");
+    const db = new PrismaClient();
+    const card = await db.service.findFirst({ where: { name: "كارت كازيون (الكارت الغذائي)" } });
+    await db.case.create({ data: { code: "6010", name: "حالة تجديد" } });
+    await db.decision.create({ data: { no: "OLD-6010", caseCode: "6010", issueDate: new Date(Date.now() - 300 * 864e5), status: "stopped", renewalStatus: "sent",
+      lines: { create: [{ caseCode: "6010", serviceId: card.id, amount: 400, months: 12, startMonth: addM(month, -11), endMonth: month, status: "stopped", stoppedAt: new Date() }] } } });
+    await db.$disconnect();
+    put({ decision_id: 9009, case_code: "6010", decision_date: todayC, social_lines: [{ service: "كارت كازيون (الكارت الغذائي)", action: "grant", amount: 400, qty: null, months: 6, note: "" }] });
+  }
+  await sync();
+  await go("/committee?tab=pending");
+  await p.locator("tr", { hasText: "#9010" }).getByRole("link").last().click(); await p.waitForURL(/\/committee\/c/); await p.waitForLoadState("networkidle");
+  ok((await p.locator("main").innerText()).includes("نص القرار فيه «استبعاد»"), "تنبيه: نص القرار فيه استبعاد واللجنة باعتة الخدمة صرف");
+  ok((await submit("دي استبعاد مش صرف")).includes("اتسجلت «استبعاد»"), "تصحيح الإجراء لاستبعاد");
+  await go(p.url().replace(BASE, ""));
+  ok((await p.locator("main").innerText()).includes("اتصحّح هنا"), "السطر متعلّم إنه اتصحّح");
+  await p.getByRole("button", { name: "تأكيد", exact: true }).click(); await p.waitForURL(/\/committee\?done=/, { timeout: 20000 }).catch(() => {});
+  await go("/cases/6011");
+  ok((await p.locator("main").textContent()).includes("استبعاد بقرار لجنة #9010"), "بعد التصحيح اتسجل استبعاد مش صرف");
+  if (process.env.DATABASE_URL) {
+    const r9009 = await confirmRef(9009);
+    ok(r9009.page.includes("تجديد لقرار OLD-6010 (") && r9009.page.includes("قرارات الحالة المتسجلة في السيستم"), "قرار اللجنة بيقول إنه تجديد للقرار القديم وبيعرض قرارات الحالة");
+    await go("/cases/6010");
+    ok((await p.locator("main").textContent()).includes("تم التجديد"), "القرار القديم بقى «تم التجديد»");
+  }
   const audit = await (await p.request.get(BASE + "/api/audit/decisions")).json();
   const a9001 = audit.items.find((x) => x.committee_ref === 9001);
   ok(a9001 && a9001.confirmed_by && a9001.confirmed_at && a9001.source_version && a9001.pulled_at && a9001.source_changed_at && "correction_requested" in a9001, "واجهة المراجعة /api/audit/decisions فيها كل الحقول");

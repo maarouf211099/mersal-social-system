@@ -48,6 +48,8 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
     // «خدمة إضافية»: القرار القديم بنفس الخدمة يفضل زي ما هو، والجديد بمدته من شهر التنفيذ
     const grants = plan.lines.filter((l) => l.action === "grant").map((l) => (l.replaces.length && str(f, `keep${l.i}`) === "1" ? { ...l, replaces: [], start: l.start0, end: l.end0, extra: true } : { ...l, extra: false }));
     const replaced = grants.flatMap((l) => l.replaces.map((x) => ({ ...x, service: l.service })));
+    // تجديد لقرار قديم بنفس الخدمة (خلص أو اتبعت للتجديد) ← بيتربط بيه ويبقى «تم التجديد»
+    const renews = [...new Map(grants.filter((l) => !l.extra && l.renews).map((l) => [l.renews!.decisionId, l.renews!])).values()];
     // بيانات الاستلام لكل خدمة: اللي اقترحه السيستم + اللي الموظفة كتبته
     const recvOf = grants.map((l) => ({ ...(l.recv ?? {}), ...readRecvFields(f, `r${l.i}_`) }));
     const exists = plan.caseExists;
@@ -68,7 +70,7 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
         no = await nextDecisionNo();
         const exWhy = `استبعاد بقرار لجنة #${cd.committeeRef}`;
         const d = await tx.decision.create({ data: {
-          no, caseCode: cd.caseCode, issueDate: cd.decisionDate!, text: cd.decisionText, createdById: u.id,
+          no, caseCode: cd.caseCode, issueDate: cd.decisionDate!, text: cd.decisionText, createdById: u.id, renewOfId: renews[0]?.decisionId ?? null,
           overrideNote: replaced.length ? `قرار لجنة #${cd.committeeRef} — بدل ${[...new Set(replaced.map((x) => x.decisionNo))].join("، ")} (نفس الخدمة)` : "",
           ...(grants.length ? {} : { status: "withdrawn" as const, stopReason: exWhy, stoppedAt: new Date(), stoppedById: u.id }),
           lines: { create: [
@@ -83,6 +85,10 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
           ] },
         } });
         decisionId = d.id;
+        for (const x of renews) {
+          const done = await tx.decision.updateMany({ where: { id: x.decisionId, renewalStatus: { in: ["none", "sent"] } }, data: { renewalStatus: "renewed", renewalAt: new Date(), renewalById: u.id, renewalNote: `قرار لجنة #${cd.committeeRef} · ${no}` } });
+          if (done.count) await logAudit(tx, u.id, "decision_renewed", cd.caseCode, { no, old: x.decisionNo, via: `قرار لجنة #${cd.committeeRef}` });
+        }
         await logOp(tx, u.id, AUTO_OPS.decision, { caseCode: cd.caseCode, result: `${no} · قرار لجنة #${cd.committeeRef} · ${[...grants.map((l) => l.service), ...excludes.map((l) => `⛔ استبعاد ${l.service}`)].join("، ")}`, ref: d.id });
       }
       // القرار القديم بنفس الخدمة: يتقفل على آخر شهر اتبعت، واللي بعده ومااتبعتش يتوقف (والخدمات التانية في القديم ماتتلمسش)
@@ -114,7 +120,7 @@ export async function confirmCommittee(_p: State, f: FormData): Promise<State> {
         ref: cd.committeeRef, version: cd.sourceVersion, decision: no || null, responsible, due: plan.due, lines: plan.lines.map(lineText), replaced: replaced.length ? replaced.map((x) => `${x.decisionNo}→${x.closeAt ?? "ملغي"}`) : undefined,
       });
     });
-    return `تم تأكيد قرار اللجنة #${cd.committeeRef}${no ? ` — القرار ${no}` : ""}${exists ? "" : ` وتسجيل الحالة ${cd.caseCode}`}${replaced.length ? ` · اتقفل ${[...new Set(replaced.map((x) => x.decisionNo))].join("، ")} (نفس الخدمة)` : ""}.`;
+    return `تم تأكيد قرار اللجنة #${cd.committeeRef}${no ? ` — القرار ${no}` : ""}${exists ? "" : ` وتسجيل الحالة ${cd.caseCode}`}${renews.length ? ` · تجديد لـ${renews.map((x) => x.decisionNo).join("، ")}` : ""}${replaced.length ? ` · اتقفل ${[...new Set(replaced.map((x) => x.decisionNo))].join("، ")} (نفس الخدمة)` : ""}.`;
   });
   if (r?.ok) await syncInKind(true).catch((e) => console.error("[inkind]", e));
   if (r?.ok) { const back = committeeBack(str(f, "back")); redirect(`/committee?${back ? `${back}&` : ""}done=${encodeURIComponent(id)}`); }
@@ -170,6 +176,30 @@ export async function setResponsible(_p: State, f: FormData): Promise<State> {
   });
 }
 
+/** تصحيح إجراء سطر من سطور اللجنة: «صرف» ← «استبعاد» أو العكس (نص القرار بيقول حاجة واللجنة سمّعت غيرها). تاني ضغطة بترجّعه */
+export async function fixLineAction(_p: State, f: FormData): Promise<State> {
+  return run("decision", async (u) => {
+    const cd = await load(str(f, "id"));
+    if (cd.status !== "pending" && cd.status !== "correction") fail("التصحيح للقرارات اللي لسه ما اتأكدتش بس.");
+    if (str(f, "ver") !== cd.sourceVersion) fail("القرار اتحدّث من مرسال وإنتي فاتحاه — افتحيه تاني.");
+    const service = str(f, "service");
+    const src = cleanLines(cd.lines).find((l) => l.service === service);
+    if (!src) fail("الخدمة دي مش في سطور اللجنة.");
+    const before = cleanLines(cd.localLines);
+    const had = before.some((l) => l.fix && l.service === service);
+    const to = src!.action === "grant" ? "exclude" as const : "grant" as const;
+    const lines = had ? before.filter((l) => !(l.fix && l.service === service)) : [...before, { ...src!, action: to, months: to === "exclude" ? null : src!.months, fix: true }];
+    await prisma.$transaction(async (tx) => {
+      await tx.committeeDecision.update({ where: { id: cd.id }, data: lines.length
+        ? { localLines: lines as unknown as Prisma.InputJsonValue, localLinesById: u.id, localLinesAt: new Date() }
+        : { localLines: Prisma.DbNull, localLinesById: null, localLinesAt: null } });
+      await logAudit(tx, u.id, "committee_fix_action", cd.caseCode, { ref: cd.committeeRef, version: cd.sourceVersion, service, from: had ? to : src!.action, to: had ? src!.action : to });
+    });
+    const lbl = (a: string) => (a === "exclude" ? "استبعاد" : "صرف");
+    return had ? `«${service}» رجعت «${lbl(src!.action)}» زي ما اللجنة بعتتها.` : `«${service}» اتسجلت «${lbl(to)}» بدل «${lbl(src!.action)}» — راجعي التنفيذ تحت وكمّلي التأكيد.`;
+  });
+}
+
 /** قرار اجتماعي جه من غير سطور خدمات: الفريق بيختار الخدمات من نص القرار (بتتنفذ زي سطور اللجنة بالظبط) */
 export async function setLocalLines(_p: State, f: FormData): Promise<State> {
   return run("decision", async (u) => {
@@ -194,6 +224,7 @@ export async function setLocalLines(_p: State, f: FormData): Promise<State> {
       lines.push({ service, action, amount, qty, months: action === "exclude" ? null : months ?? 1, note: str(f, `l${i}_note`) });
     }
     const before = cleanLines(cd.localLines);
+    lines.push(...before.filter((l) => l.fix)); // تصحيحات الإجراء بتفضل زي ما هي
     await prisma.$transaction(async (tx) => {
       await tx.committeeDecision.update({ where: { id: cd.id }, data: lines.length
         ? { localLines: lines as unknown as Prisma.InputJsonValue, localLinesById: u.id, localLinesAt: new Date() }

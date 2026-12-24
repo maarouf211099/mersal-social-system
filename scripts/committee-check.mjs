@@ -49,6 +49,11 @@ try {
   for (const c of String(process.env.CHECK_CODES || "").split(/[\s,،]+/).map((x) => x.replace(/\D/g, "")).filter(Boolean).slice(0, 20)) {
     const rs = all.filter((r) => r.caseCode === c);
     say(`الكود ${c} في سيستم الخدمات: ${rs.length ? rs.map((r) => `#${r.committeeRef} ${r.status} (${lines(r).length} خدمة)`).join(" · ") : "مفيش قرار لجنة متسحب"}`);
+    const cs = await db.case.findUnique({ where: { code: c }, select: { code: true, createdAt: true } });
+    say(`  الحالة في سيستم الخدمات: ${cs ? "موجودة" : "مش موجودة"}`);
+    for (const r of rs) say(`  #${r.committeeRef} خدماته:`, lines(r).map((l) => `${l?.action}:${l?.service}${services.has(l?.service) ? "" : "(اسم مش موجود)"}×${l?.months ?? "?"}`).join(" · ") || "—");
+    const ds = await db.decision.findMany({ where: { caseCode: c }, select: { no: true, status: true, renewalStatus: true, issueDate: true, lines: { select: { status: true, startMonth: true, endMonth: true, stoppedAt: true, beneficiary: true, service: { select: { name: true } } } } }, orderBy: { issueDate: "asc" } }).catch((e) => (say("  القرارات:", e.message.split("\n").slice(-1)[0]), []));
+    for (const d of ds) say(`  قرار ${d.no} ${d.status}/${d.renewalStatus ?? "-"} ${d.issueDate.toISOString().slice(0, 10)}:`, d.lines.map((l) => `${l.service.name}${l.beneficiary ? "(مستفيد)" : ""} ${l.startMonth}←${l.endMonth} ${l.status}${l.stoppedAt ? " موقوف" : ""}`).join(" · ") || "من غير خدمات");
     const logs = await db.auditLog.findMany({ where: { target: c, action: { startsWith: "committee_" } }, select: { action: true, createdAt: true }, orderBy: { createdAt: "asc" } });
     if (logs.length) say("  السجل:", logs.map((l) => `${l.action} ${l.createdAt.toISOString().slice(0, 16)}`).join(" · "));
   }

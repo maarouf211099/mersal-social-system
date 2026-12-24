@@ -8,7 +8,8 @@ import { fmtMonth } from "@/lib/months";
 import { fmtDate, fmtTs, money } from "@/lib/format";
 import { LOCAL_ROWS, STATUS_LABELS, cleanLines, cleanSnap, daysSince, dueMonth, lineText, noSourceLines, snapOf, committeeBack, type Snapshot } from "@/lib/committee";
 import { planOf } from "@/lib/committee-plan";
-import { confirmCommittee, handleSourceChange, requestCorrection, setLocalLines, setResponsible } from "@/actions/committee";
+import { DEC_STATUS_LABELS, RENEWAL_LABELS } from "@/lib/constants";
+import { confirmCommittee, fixLineAction, handleSourceChange, requestCorrection, setLocalLines, setResponsible } from "@/actions/committee";
 import { Badge, CaseLink, PageHead, Table } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { RecvFields } from "@/components/CaseFields";
@@ -17,7 +18,7 @@ import { recvMethodsMap } from "@/lib/recv-methods";
 const EVENT_LABELS: Record<string, string> = {
   committee_pulled: "اتسحب من مرسال", committee_updated: "اتسحبت نسخة معدّلة", committee_cancelled: "اتلغى في مرسال",
   committee_source_changed: "اتعدّل في المصدر بعد التأكيد", committee_confirmed: "اتأكد", committee_correction: "طلب تصحيح للجنة",
-  committee_change_handled: "تم التعامل مع تعديل المصدر", committee_responsible: "تغيير المسؤول", committee_local_lines: "اختيار / إضافة خدمات من نص القرار", committee_exclude_backfill: "تسجيل الاستبعاد كقرار في السيستم",
+  committee_change_handled: "تم التعامل مع تعديل المصدر", committee_responsible: "تغيير المسؤول", committee_local_lines: "اختيار / إضافة خدمات من نص القرار", committee_fix_action: "تصحيح الإجراء (صرف / استبعاد)", committee_exclude_backfill: "تسجيل الاستبعاد كقرار في السيستم",
 };
 
 /** خانات اللجنة للقراءة بس (مفيش ولا خانة منهم في الفورم) */
@@ -50,8 +51,12 @@ export default async function CommitteeDecisionPage({ params, searchParams }: { 
     prisma.service.findMany({ where: { isActive: true }, orderBy: { sort: "asc" }, select: { id: true, name: true } }),
     recvMethodsMap(),
   ]);
+  const caseDecs = await prisma.decision.findMany({ where: { caseCode: cd.caseCode, ...(cd.decisionId ? { id: { not: cd.decisionId } } : {}) }, orderBy: { issueDate: "desc" }, take: 8,
+    select: { id: true, no: true, status: true, renewalStatus: true, issueDate: true, lines: { select: { id: true, startMonth: true, endMonth: true, status: true, stoppedAt: true, beneficiary: true, service: { select: { name: true } } } } } });
   const noLines = noSourceLines(cd);
-  const local = cleanLines(cd.localLines);
+  const local = cleanLines(cd.localLines).filter((l) => !l.fix);
+  // نص القرار فيه «استبعاد» وفيه سطر «صرف» من اللجنة ← غالبًا اللجنة سمّعت الاستبعاد «صرف»
+  const saysExclude = /است?بعاد|يستبعد|استبعد/.test(cd.decisionText);
   // اختيار الخدمات: القرار جه من غير خدمات — أو جه بخدمات وفيه خدمة في نص القرار ناقصة من السطور (الفريق بيضيفها)
   const pickable = cd.status === "pending" || cd.status === "correction";
   const editable = can(u, "decision");
@@ -80,6 +85,21 @@ export default async function CommitteeDecisionPage({ params, searchParams }: { 
         </div>
         {cd.status !== "source_changed" && <SnapView s={now} />}
       </div>
+      {caseDecs.length > 0 && (
+        <div className="card stack">
+          <h3 className="section-title"><span>قرارات الحالة المتسجلة في السيستم ({caseDecs.length})</span></h3>
+          <Table heads={["القرار", "التاريخ", "الوضع", "الخدمات"]}>
+            {caseDecs.map((d) => (
+              <tr key={d.id}>
+                <td><Link href={`/decisions/${d.id}`}>{d.no}</Link></td>
+                <td className="num">{fmtDate(d.issueDate)}</td>
+                <td><Badge tone={d.status === "active" ? "ok" : ""}>{DEC_STATUS_LABELS[d.status]}</Badge>{d.renewalStatus !== "none" && <span className="cell-sub">{RENEWAL_LABELS[d.renewalStatus]}</span>}</td>
+                <td>{d.lines.map((l) => <div key={l.id}>{l.service.name}{l.beneficiary ? ` (${l.beneficiary})` : ""} · <span className="num">{fmtMonth(l.startMonth)} ← {fmtMonth(l.endMonth)}</span>{(l.status !== "active" || l.stoppedAt) && <span className="muted"> · {DEC_STATUS_LABELS[l.status]}</span>}</div>)}</td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      )}
 
       {plan && (
         <div className="card stack">
@@ -88,8 +108,18 @@ export default async function CommitteeDecisionPage({ params, searchParams }: { 
           <Table heads={["الخدمة", "الإجراء", "القيمة", "الكمية", "المدة", "التنفيذ", "ملاحظة"]}>
             {plan.lines.map((l) => (
               <tr key={l.i}>
-                <td>{l.service}{l.local && !noLines && <span className="cell-sub"><Badge tone="info">مضافة هنا من نص القرار</Badge></span>}{!l.svc && <span className="cell-sub"><Badge tone="bad">مش موجودة في السيستم</Badge></span>}{l.overlap && <span className="cell-sub"><Badge tone="info">{l.overlap}</Badge></span>}</td>
-                <td>{l.action === "exclude" ? <Badge tone="bad">استبعاد</Badge> : "صرف"}</td>
+                <td>{l.service}{l.local && !l.fixedFrom && !noLines && <span className="cell-sub"><Badge tone="info">مضافة هنا من نص القرار</Badge></span>}{!l.svc && <span className="cell-sub"><Badge tone="bad">مش موجودة في السيستم</Badge></span>}{l.overlap && <span className="cell-sub"><Badge tone="info">{l.overlap}</Badge></span>}{l.renews && <span className="cell-sub"><Badge tone="ok">{`تجديد لقرار ${l.renews.decisionNo}`} ({fmtMonth(l.renews.startMonth)} ← {fmtMonth(l.renews.endMonth)}{l.renews.renewalStatus === "sent" ? " · اتبعت للتجديد" : l.renews.status !== "active" ? " · متوقف" : " · خلص"}) — هيبقى «تم التجديد»</Badge></span>}</td>
+                <td>
+                  {l.action === "exclude" ? <Badge tone="bad">استبعاد</Badge> : "صرف"}
+                  {l.fixedFrom && <span className="cell-sub"><Badge tone="info">اتصحّح هنا — اللجنة بعتتها «{l.fixedFrom === "exclude" ? "استبعاد" : "صرف"}»</Badge></span>}
+                  {!l.fixedFrom && !l.local && l.action === "grant" && saysExclude && <span className="cell-sub"><Badge tone="warn">نص القرار فيه «استبعاد» — راجعي</Badge></span>}
+                  {editable && (!l.local || l.fixedFrom) && (
+                    <ActionForm action={fixLineAction} className="inline" feedbackTop={false}>
+                      <input type="hidden" name="id" value={cd.id} /><input type="hidden" name="ver" value={cd.sourceVersion} /><input type="hidden" name="service" value={l.service} />
+                      <Submit className="btn secondary small" pendingText="…">{l.fixedFrom ? "رجّعيها زي اللجنة" : l.action === "grant" ? "دي استبعاد مش صرف" : "دي صرف مش استبعاد"}</Submit>
+                    </ActionForm>
+                  )}
+                </td>
                 <td className="num">{l.amount != null ? money(l.amount) : "—"}</td>
                 <td className="num">{l.qty ?? "—"}</td>
                 <td>{l.months === 0 ? "مرة واحدة" : `${l.months} شهر`}</td>
